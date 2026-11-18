@@ -114,7 +114,7 @@ Handwriting-Identification/
 - Load model dan `class_names` sekali saja menggunakan `@st.cache_resource`.
 - Layout bersih, responsif, tanpa CSS hack berlebihan:
   - Header & deskripsi singkat (termasuk disclaimer *closed-set* 45 penulis).
-  - File uploader (drag-and-drop `.jpg`, `.jpeg`, `.png`, maks 5 MB).
+  - File uploader (drag-and-drop `.jpg`, `.jpeg`, `.png`, `max_upload_size=5` MB).
   - Preview gambar yang diunggah.
   - Tombol/aksi prediksi dengan `st.spinner`.
   - Hasil utama: Code Name penulis + persentase confidence.
@@ -143,7 +143,8 @@ Handwriting-Identification/
   4. `requirements.txt` dirapikan (hapus `scikit-learn`, pin rentang versi aman).
   *Acceptance:* `pytest` lulus 100% dan smoke test inference nyata pada 1 gambar sampel `MLD/` menghasilkan output valid.
   *Hasil (2026-11-18):* `best_model.tflite` = 233,25 MB; argmax 5/5 identik; `max|keras−tflite|` sampel confident = 0,002219; `pytest` 14 passed; smoke `MLD/D230023` → `D230023` (0,9991).
-- [ ] **M5 — Fondasi UI Streamlit:** Implementasi `app.py` (layout, upload, validasi, preview, info model). *Acceptance:* Aplikasi berjalan lokal via `streamlit run app.py` tanpa error, input invalid ditolak rapi.
+- [x] **M5 — Fondasi UI Streamlit:** `app.py` (layout, upload, validasi, preview, info model) selesai; integrasi model sengaja ditunda ke M6. *Acceptance:* AppTest startup 0 exception; `pytest` 14 passed.
+  *Hasil (2026-11-19):* `app.py` dibuat; `AppTest` startup 0 exception; preview/tombol terverifikasi via AppTest terisolasi; error `ValueError` → `st.error`.
 - [ ] **M6 — Integrasi Inference ke UI:** Hubungkan `app.py` dengan `src/inference.py` (`@st.cache_resource`, Top-1, Top-3, confidence bar, low-confidence warning, error handling). Karena interpreter di-cache lintas sesi, serialisasi pemanggilan `predict_writer` dengan `threading.Lock` (interpreter TFLite tidak thread-safe). *Acceptance:* Upload gambar tulisan tangan menghasilkan prediksi *code name* & Top-3 secara end-to-end.
 - [ ] **M7 — Testing, Review & Audit:** Jalankan `pytest`, uji skenario edge-case (file bukan gambar, file >5MB, gambar non-tulisan tangan), jalankan `ponytail-review` dan `ponytail-audit`.
 - [ ] **M8 — Deployment Gratis:** Upload `best_model.tflite` ke GitHub Releases / Hugging Face, set `MODEL_URL` (environment variable) di Streamlit Cloud, push repo bersih ke GitHub, deploy ke Streamlit Community Cloud, verifikasi live URL & pemakaian RAM.

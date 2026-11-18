@@ -2,5 +2,5 @@
   "1": "test_validation.py",
   "2": "convert_tflite.py",
   "3": "test_inference.py",
-  "4": "inference.py"
+  "4": "validation.py"
 }
