@@ -23,6 +23,8 @@ Aplikasi web berbasis Python + Streamlit untuk mengidentifikasi penulis dari gam
   3. Konversi ke array `float32` dan normalisasi `pixel / 255.0`.
   4. Tambah dimensi batch menjadi `(1, 224, 224, 3)`.
 - **Mapping Kelas:** Membaca `class_names.json` (`{"0": "D230023", ...}`) hasil ekspor langsung dari `train_generator.class_indices`.
+- **Artifact Inference Utama:** `best_model.tflite` (TFLite **Float16**, ~233 MB) — dimuat oleh **satu loader TFLite** di `src/inference.py` agar lokal & produksi identik. `best_model.keras` hanya sumber konversi (tidak dimuat saat runtime).
+- **Konversi & Paritas (M4):** `convert_tflite.py` mengonversi `.keras` → `.tflite` Float16 dan memverifikasi paritas `max|keras−tflite| < 1e-2` pada beberapa sampel `MLD/` sebelum artifact dipakai.
 
 ## 4. Alur Sistem
 
@@ -55,39 +57,46 @@ Handwriting-Identification/
 │   └── test_inference.py     # Unit test preprocessing & inference
 ├── app.py                    # UI Streamlit (single-file entry point)
 ├── train.py                  # Script training InceptionV3
+├── convert_tflite.py         # Konversi .keras -> .tflite Float16 + uji paritas
 ├── class_names.json          # Mapping index kelas -> code name (45 kelas)
-├── best_model.keras          # Model artifact (di-ignore Git)
+├── best_model.keras          # Model sumber konversi (di-ignore Git)
+├── best_model.tflite         # Artifact inference utama, Float16 (di-ignore Git)
 ├── requirements.txt          # Dependency produksi Streamlit Cloud
-└── .gitignore                # Ignore MLD/, venv312/, *.keras, *.h5, cache
+├── pytest.ini                # Konfigurasi pytest (pythonpath)
+└── .gitignore                # Ignore MLD/, venv312/, *.keras, *.h5, *.tflite, cache
 ```
 
 ## 6. Kontrak Modul (Implementation Spec)
 
 ### `src/config.py`
-- `MODEL_PATH = Path("best_model.keras")`
-- `MODEL_URL = os.getenv("MODEL_URL", "")` (opsional untuk auto-download saat deploy)
-- `CLASS_NAMES_PATH = Path("class_names.json")`
+- `BASE_DIR = Path(__file__).resolve().parent.parent`
+- `MODEL_PATH = BASE_DIR / "best_model.keras"` (sumber konversi, tidak dimuat runtime)
+- `TFLITE_PATH = BASE_DIR / "best_model.tflite"` (artifact inference utama)
+- `MODEL_URL = os.getenv("MODEL_URL", "")` (opsional untuk auto-download `best_model.tflite` saat deploy)
+- `CLASS_NAMES_PATH = BASE_DIR / "class_names.json"`
 - `IMG_SIZE = (224, 224)`
 - `MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024` (5 MB)
 - `MIN_IMAGE_DIMENSION = 32` (piksel, menolak gambar rusak/terlalu kecil)
+- `MAX_IMAGE_PIXELS = 50_000_000` (guard decompression bomb)
 - `ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png"}`
 - `LOW_CONFIDENCE_THRESHOLD = 0.50`
 - `TOP_K = 3`
 
 ### `src/validation.py`
 - `validate_uploaded_image(file_bytes: bytes, filename: str) -> Image.Image`
+  - Set `Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS` sebagai guard decompression bomb.
   - Cek ekstensi file terhadap `ALLOWED_EXTENSIONS`.
   - Cek ukuran `len(file_bytes) > 0` dan `<= MAX_FILE_SIZE_BYTES`.
   - Buka dengan Pillow (`Image.open(BytesIO(file_bytes))`), verifikasi integritas (`img.verify()`), lalu buka ulang dan konversi ke `RGB`.
-  - Cek dimensi minimal (`width >= 32` dan `height >= 32`).
+  - Cek dimensi minimal (`width >= 32` dan `height >= 32`) dan total piksel `<= MAX_IMAGE_PIXELS`.
   - Jika gagal, lempar `ValueError` dengan pesan bahasa Indonesia yang jelas untuk user.
 
 ### `src/inference.py`
-- `ensure_model_available() -> Path`: Cek `MODEL_PATH`. Jika tidak ada dan `MODEL_URL` tersedia, unduh menggunakan `urllib.request` (stdlib, tanpa dependency tambahan). Jika keduanya tidak ada, lempar `FileNotFoundError`.
-- `load_class_names(path: Path = CLASS_NAMES_PATH) -> dict[int, str]`: Muat dan validasi JSON berisi 45 mapping kelas.
-- `load_inference_model(path: Path = MODEL_PATH) -> tf.keras.Model`: Load model dengan `compile=False` (lebih cepat dan hemat RAM).
+- `ensure_model_available(path: Path = TFLITE_PATH) -> Path`: Jika `TFLITE_PATH` ada, kembalikan. Jika tidak ada dan `MODEL_URL` tersedia, unduh menggunakan `urllib.request` (stdlib). Jika keduanya tidak ada, lempar `FileNotFoundError`.
+- `load_class_names(path: Path = CLASS_NAMES_PATH) -> dict[int, str]`: Muat dan validasi JSON 45 mapping (key dikonversi ke `int`).
+- `load_inference_model(path: Path = TFLITE_PATH) -> tf.lite.Interpreter`: Panggil `ensure_model_available`, buat `tf.lite.Interpreter`, lalu `allocate_tensors()`. **Satu-satunya loader** (lokal & produksi identik).
 - `preprocess_image(img: Image.Image) -> np.ndarray`: Konversi RGB -> resize `(224, 224)` -> `float32 / 255.0` -> shape `(1, 224, 224, 3)`.
-- `predict_writer(model, img: Image.Image, class_names: dict[int, str], top_k: int = 3) -> dict`:
+- `predict_writer(interpreter, img: Image.Image, class_names: dict[int, str], top_k: int = 3) -> dict`: Set input tensor, `invoke()`, ambil output `(45,)`, argsort Top-K.
   - Return:
     ```python
     {
@@ -96,6 +105,10 @@ Handwriting-Identification/
         "is_low_confidence": bool,  # top_1_confidence < LOW_CONFIDENCE_THRESHOLD
     }
     ```
+
+### `convert_tflite.py`
+- Muat `best_model.keras` (`compile=False`), konversi ke TFLite Float16 (`Optimize.DEFAULT` + `supported_types=[tf.float16]`), simpan ke `best_model.tflite`.
+- Verifikasi ukuran `< 300 MB` dan **paritas fungsional** pada beberapa sampel `MLD/` (satu per kelas terpilih): `argmax` wajib identik di semua sampel, dan `max|keras−tflite| < 1e-2` hanya digate pada sampel ber-confidence `>= LOW_CONFIDENCE_THRESHOLD` (sampel low-confidence cukup argmax sama; noise Float16 teramplifikasi absolut). Gagal → `AssertionError`.
 
 ### `app.py` (Streamlit UI)
 - Load model dan `class_names` sekali saja menggunakan `@st.cache_resource`.
@@ -112,17 +125,25 @@ Handwriting-Identification/
 
 ## 7. Privasi, Risiko Teknis & Mitigasi
 1. **Privasi Dataset Mahasiswa:** Folder `MLD/` wajib berada di `.gitignore` dan **tidak pernah** di-commit ke GitHub. Aplikasi hanya menyimpan `class_names.json` yang berisi *code name* anonim.
-2. **Ukuran File Model (>100 MB) & Batas RAM Streamlit Cloud (~1 GB):**
-   - *Risiko:* Layer `Flatten` setelah `mixed7` menghasilkan ~113 juta parameter (`best_model.keras` bisa berukuran >400 MB jika menyertakan optimizer state). File ini melebihi batas 100 MB GitHub dan berisiko menyebabkan *Out of Memory* di Streamlit Cloud.
-   - *Mitigasi Wajib (sebelum M8):* Setelah `train.py` selesai, ekspor ulang model tanpa optimizer state (`model.save("best_model.keras", include_optimizer=False)`), lalu evaluasi ukuran file dan konsumsi RAM saat `load_model(..., compile=False)`. Host file model di **GitHub Releases** atau **Hugging Face Hub**, dan atur environment variable `MODEL_URL` di Streamlit Cloud Secrets. Jika RAM masih melewati 1 GB saat uji lokal/deploy, evaluasi konversi ke TFLite (Float16) atau penyesuaian arsitektur head dengan persetujuan pemilik proyek.
+2. **Ukuran Model & Batas RAM Streamlit Cloud (~1 GB):**
+   - *Keputusan:* Inference memakai `best_model.tflite` (TFLite **Float16**, ~233 MB) alih-alih `.keras` (467 MB), memangkas bobot di RAM ~50% dan memakai satu loader TFLite untuk lokal & produksi.
+   - *Verifikasi:* `convert_tflite.py` memastikan ukuran `< 300 MB`, `argmax` 5/5 identik, dan `max|keras−tflite| < 1e-2` pada sampel confident sebelum artifact dipakai.
+   - *Hosting:* `best_model.tflite` (>100 MB) di-host di **GitHub Releases** / **Hugging Face Hub**; set `MODEL_URL` sebagai **environment variable** (bukan hanya `st.secrets`, karena `src/config.py` membaca `os.getenv`). Unduhan terjadi sekali saat cold start (idealnya ber-timeout + cek ukuran file).
+   - *Sisa risiko:* `tensorflow-cpu` tetap memuat runtime TF; jika RAM masih menembus 1 GB saat uji deploy, evaluasi `tflite-runtime` atau retrain head dengan `GlobalAveragePooling2D` (perlu persetujuan pemilik proyek).
 3. **Input Non-Tulisan Tangan / Penulis di Luar Dataset:** Softmax selalu menghasilkan total probabilitas 100% ke 45 kelas. Aplikasi wajib menampilkan disclaimer dan peringatan saat confidence < 50%.
 
 ## 8. Milestone & Status Implementasi
 - [x] **M1 — Analisis Notebook & Dataset:** Verifikasi arsitektur InceptionV3 `mixed7` dan 45 subfolder `MLD/` (2.248 gambar).
 - [x] **M2 — Setup Environment:** `venv312` (Python 3.12.16), dependency lokal, `.gitignore`, Git init.
 - [x] **M3 — Training & Ekspor Model:** Selesai (best `val_accuracy: 83.95%` di Epoch 23, `best_model.keras` tanpa optimizer state = `467.19 MB`, `class_names.json` 45 kelas terverifikasi).
-- [ ] **M4 — Modul Core & Unit Test:** Implementasi `src/config.py`, `src/validation.py`, `src/inference.py`, `tests/test_validation.py`, `tests/test_inference.py`. *Acceptance:* `pytest` lulus 100% dan inference nyata pada 1 gambar sampel `MLD/` menghasilkan output valid.
+- [x] **M4 — Core + Konversi TFLite + Unit Test:**
+  1. `convert_tflite.py` → `best_model.tflite` (Float16), verifikasi ukuran `< 300 MB` & paritas fungsional (argmax 5/5 + `max|keras−tflite| < 1e-2` pada sampel confident) di sampel `MLD/`.
+  2. `src/config.py`, `src/validation.py` (guard `Image.MAX_IMAGE_PIXELS`), `src/inference.py` (loader TFLite tunggal).
+  3. `tests/test_validation.py`, `tests/test_inference.py`.
+  4. `requirements.txt` dirapikan (hapus `scikit-learn`, pin rentang versi aman).
+  *Acceptance:* `pytest` lulus 100% dan smoke test inference nyata pada 1 gambar sampel `MLD/` menghasilkan output valid.
+  *Hasil (2026-11-18):* `best_model.tflite` = 233,25 MB; argmax 5/5 identik; `max|keras−tflite|` sampel confident = 0,002219; `pytest` 14 passed; smoke `MLD/D230023` → `D230023` (0,9991).
 - [ ] **M5 — Fondasi UI Streamlit:** Implementasi `app.py` (layout, upload, validasi, preview, info model). *Acceptance:* Aplikasi berjalan lokal via `streamlit run app.py` tanpa error, input invalid ditolak rapi.
-- [ ] **M6 — Integrasi Inference ke UI:** Hubungkan `app.py` dengan `src/inference.py` (`@st.cache_resource`, Top-1, Top-3, confidence bar, low-confidence warning, error handling). *Acceptance:* Upload gambar tulisan tangan menghasilkan prediksi *code name* & Top-3 secara end-to-end.
+- [ ] **M6 — Integrasi Inference ke UI:** Hubungkan `app.py` dengan `src/inference.py` (`@st.cache_resource`, Top-1, Top-3, confidence bar, low-confidence warning, error handling). Karena interpreter di-cache lintas sesi, serialisasi pemanggilan `predict_writer` dengan `threading.Lock` (interpreter TFLite tidak thread-safe). *Acceptance:* Upload gambar tulisan tangan menghasilkan prediksi *code name* & Top-3 secara end-to-end.
 - [ ] **M7 — Testing, Review & Audit:** Jalankan `pytest`, uji skenario edge-case (file bukan gambar, file >5MB, gambar non-tulisan tangan), jalankan `ponytail-review` dan `ponytail-audit`.
-- [ ] **M8 — Deployment Gratis:** Upload `best_model.keras` ke GitHub Releases / Hugging Face, push repo bersih ke GitHub, deploy ke Streamlit Community Cloud, verifikasi live URL.
+- [ ] **M8 — Deployment Gratis:** Upload `best_model.tflite` ke GitHub Releases / Hugging Face, set `MODEL_URL` (environment variable) di Streamlit Cloud, push repo bersih ke GitHub, deploy ke Streamlit Community Cloud, verifikasi live URL & pemakaian RAM.

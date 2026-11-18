@@ -19,3 +19,4 @@ MLD/
 .env
 .DS_Store
 Thumbs.db
+*.tflite

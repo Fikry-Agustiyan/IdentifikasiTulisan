@@ -1,0 +1,17 @@
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+MODEL_PATH = BASE_DIR / "best_model.keras"      # sumber konversi, tidak dimuat runtime
+TFLITE_PATH = BASE_DIR / "best_model.tflite"    # artifact inference utama
+MODEL_URL = os.getenv("MODEL_URL", "")          # auto-download .tflite saat deploy
+CLASS_NAMES_PATH = BASE_DIR / "class_names.json"
+
+IMG_SIZE = (224, 224)
+MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
+MIN_IMAGE_DIMENSION = 32
+MAX_IMAGE_PIXELS = 50_000_000
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+LOW_CONFIDENCE_THRESHOLD = 0.50
+TOP_K = 3
