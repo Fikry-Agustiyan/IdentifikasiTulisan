@@ -1,7 +1,21 @@
+# Virtual Environments
 venv/
+venv312/
+
+# Python Cache & Testing
 __pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Dataset Privasi (JANGAN PERNAH DI-PUSH)
+MLD/
+
+# Model Artifacts (>100 MB, di-host terpisah saat deployment)
 *.keras
 *.h5
-MLD/
-.ipynb_checkpoints/
-venv312/
+
+# Environment & OS
+.env
+.DS_Store
+Thumbs.db
