@@ -48,23 +48,23 @@ Handwriting-Identification/
 │   └── plan/
 │       └── architecture.md   # Kontrak arsitektur & pelacakan milestone
 ├── .streamlit/
-│   └── config.toml           # Tema light modern + gatherUsageStats=false
+│   └── config.toml           # Tema light + toolbarMode=minimal + gatherUsageStats=false
 ├── src/
 │   ├── __init__.py
 │   ├── config.py             # Konstanta konfigurasi aplikasi & model
 │   ├── validation.py         # Validasi input file & gambar
-│   └── inference.py          # Load model, preprocessing, prediksi Top-K
-├── views/                    # UI multi-halaman (M6.x)
+│   ├── inference.py          # Load model, preprocessing, prediksi Top-K
+│   └── image_utils.py        # EXIF transpose, rotasi 90°, thumbnail
+├── views/                    # UI multi-halaman (st.navigation top)
 │   ├── __init__.py
-│   ├── common.py             # Loader cache, MODEL_STATS, BENCHMARKS, format_pct
-│   ├── home.py               # Beranda
-│   ├── studio.py             # Studio Identifikasi
-│   ├── analytics.py          # Analitik & Model (M6.3)
-│   └── directory.py          # Direktori Penulis (M6.3)
+│   ├── common.py             # Loader cache + konstanta + format_pct + topk_chart
+│   ├── identify.py           # Halaman utama: ruang kerja identifikasi
+│   └── methodology.py        # Metodologi & Benchmark (placeholder M6.2, penuh M6.4)
 ├── tests/
 │   ├── test_validation.py    # Unit test validasi input
-│   └── test_inference.py     # Unit test preprocessing & inference
-├── app.py                    # Router: set_page_config + st.navigation
+│   ├── test_inference.py     # Unit test preprocessing & inference
+│   └── test_image_utils.py   # Unit test transform gambar
+├── app.py                    # Router: set_page_config + st.navigation(position="top")
 ├── train.py                  # Script training InceptionV3
 ├── convert_tflite.py         # Konversi .keras -> .tflite Float16 + uji paritas
 ├── class_names.json          # Mapping index kelas -> code name (45 kelas)
@@ -121,25 +121,29 @@ Handwriting-Identification/
 
 ### `app.py` (Router)
 - `st.set_page_config(page_title=..., page_icon="✍️", layout="wide")`.
-- `st.navigation` dengan `st.Page(home.render, ..., default=True)` + `st.Page(studio.render, ..., url_path="studio")`; `common.STUDIO_PAGE` diisi objek `st.Page` agar `st.switch_page` (wajib objek `Page` untuk halaman callable) bisa dipakai dari Beranda.
+- `st.navigation(pages, position="top")` dengan 2 halaman callable: `identify.render` (default) dan `methodology.render`.
 
 ### `views/common.py`
-- `get_model_url()` (dipindah dari `app.py`; `st.secrets` + fallback env) dan `@st.cache_resource load_resources(model_url)` — model dimuat sekali, lintas halaman.
-- `MODEL_STATS` (45 kelas, val_accuracy 0.8395, 224×224 RGB, TFLite Float16, 233.25 MB), `BENCHMARKS` (InceptionV3 0.82, Xception 0.73, ResNet50 0.26), `format_pct()`.
-- `STUDIO_PAGE` placeholder yang diisi `app.py`.
+- `get_model_url()` (`st.secrets` + fallback env) dan `@st.cache_resource load_resources(model_url)` — model dimuat sekali, lintas halaman.
+- Konstanta: `NUM_CLASSES=45`, `VAL_ACCURACY=0.8395`, `ARCHITECTURE="InceptionV3 · mixed7"`, `BENCHMARKS` (InceptionV3 0.82, Xception 0.73, ResNet50 0.26), `ARTIFACT_SIZES_MB` (899.38/467.19/233.25), `format_pct()`.
+- `topk_chart(top_k, dark=False) -> alt.Chart`: bar chart Top-K latar transparan + warna teks/grid/aksen adaptif tema (gelap di light, terang di dark).
 
-### `views/home.py`
-- Beranda: hero + caption *closed-set*, 3 `st.metric` (45 kelas, val_accuracy, ukuran model), alur kerja 3 langkah dalam `st.container(border=True)`, CTA `st.button("Mulai Identifikasi", type="primary")` → `st.switch_page(common.STUDIO_PAGE)`.
+### `src/image_utils.py`
+- `apply_exif_transpose(img) -> Image` (auto-orientasi EXIF), `rotate_clockwise(img, times=1) -> Image` (putar 90° CW, mod 4), `make_thumbnail(img, max_side=240) -> bytes` (PNG).
 
-### `views/studio.py`
-- M6.1: pindahan logika Studio dari `app.py` lama agar prediksi tidak rusak (uploader `max_upload_size=5` → validasi → preview → tombol → `st.spinner` → `predict_writer` → Top-1/Top-3/low-confidence; `st.expander` info model).
-- M6.2: upgrade 2 kolom + kartu hasil (`st.container(border=True)` + `st.badge`) + chart Top-K + riwayat sesi (≤20 metadata, tanpa bytes gambar) + ekspor CSV/JSON.
+### `views/identify.py`
+- Header + 3 badge arsitektur (`InceptionV3 · mixed7`, `45 Kelas`, `Closed-Set`) — tanpa ukuran file.
+- 2 kolom: kiri uploader (`max_upload_size=5`) → `validate_uploaded_image` → `apply_exif_transpose` → preview → Putar 90° (`session_state`, mod 4, reset saat ganti file via `file_id`) → toggle Lihat Input 224×224 → tombol primary; kanan kartu hasil (`st.container(border=True)`): Top-1 + `st.badge` 3 level (Tinggi ≥75%, Sedang 50–74%, Rendah <50%) + margin Top-1−Top-2 (+catatan <15 pp) + `topk_chart` + warning low-confidence + disclaimer closed-set.
+- EXIF & rotasi diterapkan pada gambar yang dipakai inference.
+
+### `views/methodology.py`
+- M6.2: placeholder tipis. M6.4: benchmark + alur produksi + tab Direktori 45 code name.
 
 ### Data Presentasi Terverifikasi (dipakai `views/`)
 - Eksperimen notebook (`Citra.ipynb`, `classification_report`): InceptionV3 **82%** (puncak val_accuracy **86.31%**), Xception **73%**, ResNet50 **26%**.
 - Model produksi (`train.py`, 45 kelas, validasi murni tanpa augmentasi): InceptionV3 val_accuracy **83.95%** (Epoch 23).
 - Artifact: **899.38 MB** (`.keras` + optimizer) → **467.19 MB** (`.keras` tanpa optimizer) → **233.25 MB** (TFLite Float16).
-- Halaman: **Beranda** (hero, 3 metrik, alur 3 langkah, CTA), **Studio** (workspace + riwayat/ekspor di M6.2), **Analitik & Model** + **Direktori Penulis** (M6.3). Model hanya dimuat di Studio secara lazy via `@st.cache_resource`; halaman lain tidak menyentuh model.
+- Halaman: **Identifikasi** (default, workspace) + **Metodologi & Benchmark** (M6.4); sidebar *history* + toggle dark mode di M6.3. Model hanya dimuat di Identifikasi secara lazy via `@st.cache_resource`; Metodologi tidak menyentuh model.
 
 ## 7. Privasi, Risiko Teknis & Mitigasi
 1. **Privasi Dataset Mahasiswa:** Folder `MLD/` wajib berada di `.gitignore` dan **tidak pernah** di-commit ke GitHub. Aplikasi hanya menyimpan `class_names.json` yang berisi *code name* anonim.
@@ -167,7 +171,9 @@ Handwriting-Identification/
   *Hasil (2026-11-19):* `threading.Lock` + unduhan atomik (timeout 60 dtk, cek `min_size_bytes`, `.tmp` + `os.replace`) diterapkan; `MODEL_URL` dari `st.secrets` + fallback env; `pytest` 16 passed (termasuk end-to-end validate→predict); AppTest startup 0 exception; headless health OK.
 - [x] **M6.1 — Tema + Navigasi + Beranda:** `.streamlit/config.toml`, `views/common.py` (loader dipindah + `MODEL_STATS`/`BENCHMARKS`/`format_pct`), `views/home.py`, `views/studio.py` (pindahan sementara), `app.py` jadi router `st.navigation` (Beranda + Studio). *Acceptance:* `pytest` 100%; AppTest Beranda 0 exception; Studio render 0 exception.
   *Hasil (2026-11-19):* `pytest` 16 passed; AppTest Beranda 0 exception (metrik 45 kelas / 83.95% / 233.25 MB, tombol CTA ada); klik CTA → Studio 0 exception (judul berubah); Studio render 0 exception (1 uploader); headless health OK (config.toml valid).
-- [ ] **M6.2 — Studio 2 Kolom + Riwayat + Ekspor:** upgrade `views/studio.py` (layout 2 kolom, kartu hasil + `st.badge`, chart Top-K, riwayat sesi ≤20 metadata, `st.download_button` CSV/JSON). *Acceptance:* AppTest Studio 0 exception; helper ekspor teruji.
-- [ ] **M6.3 — Analitik & Direktori:** `views/analytics.py` (benchmark 3 model + optimasi artifact + arsitektur + keterbatasan) dan `views/directory.py` (pencarian 45 code name). *Acceptance:* AppTest tiap halaman 0 exception; filter direktori berfungsi.
+- [x] **M6.2 — Navigasi Atas + Halaman Identifikasi:** `[client] toolbarMode=minimal`; `app.py` top-nav (Identifikasi default + Metodologi placeholder); hapus `views/home.py`, rename `studio.py`→`identify.py`; `src/image_utils.py` + `tests/test_image_utils.py`; halaman Identifikasi 2 kolom (EXIF otomatis, Putar 90°, input 224, badge 3 level, margin, `topk_chart` adaptif). *Acceptance:* `pytest` 100%; AppTest default 0 exception; headless OK.
+  *Hasil (2026-11-19):* `pytest` 21 passed (bertambah 5 test image_utils, termasuk EXIF orientation); AppTest Identifikasi 0 exception (heading + 1 uploader + placeholder); headless health OK.
+- [ ] **M6.3 — Sidebar History + Dark Mode + Ekspor:** riwayat ≤20 (metadata + thumbnail PNG ≤240px, tanpa bytes gambar) bisa diklik buka ulang; `+ Identifikasi Baru`; toggle dark (CSS kondisional) + chart adaptif; ekspor CSV/JSON; hapus riwayat. *Acceptance:* AppTest sidebar 0 exception; helper ekspor & `topk_chart` teruji; visual dark dicek manual.
+- [ ] **M6.4 — Metodologi & Benchmark:** `views/methodology.py` penuh (benchmark chart, alur produksi, tab Direktori 45 code name + filter). *Acceptance:* AppTest halaman 0 exception; filter berfungsi.
 - [ ] **M7 — Testing, Review & Audit:** Jalankan `pytest`, uji skenario edge-case (file bukan gambar, file >5MB, gambar non-tulisan tangan), jalankan `ponytail-review` dan `ponytail-audit`.
 - [ ] **M8 — Deployment Gratis:** Upload `best_model.tflite` ke GitHub Releases / Hugging Face, set `MODEL_URL` (environment variable) di Streamlit Cloud, push repo bersih ke GitHub, deploy ke Streamlit Community Cloud, verifikasi live URL & pemakaian RAM.

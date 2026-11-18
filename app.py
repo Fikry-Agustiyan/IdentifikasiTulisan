@@ -1,6 +1,6 @@
 import streamlit as st
 
-from views import common, home, studio
+from views import identify, methodology
 
 st.set_page_config(
     page_title="Identifikasi Penulis Tulisan Tangan",
@@ -8,13 +8,19 @@ st.set_page_config(
     layout="wide",
 )
 
-studio_page = st.Page(
-    studio.render, title="Studio Identifikasi", icon="✍️", url_path="studio"
-)
-common.STUDIO_PAGE = studio_page
-
 pages = [
-    st.Page(home.render, title="Beranda", icon="🏠", url_path="home", default=True),
-    studio_page,
+    st.Page(
+        identify.render,
+        title="Identifikasi",
+        icon="✍️",
+        url_path="identify",
+        default=True,
+    ),
+    st.Page(
+        methodology.render,
+        title="Metodologi & Benchmark",
+        icon="📊",
+        url_path="methodology",
+    ),
 ]
-st.navigation(pages, position="sidebar", expanded=True).run()
+st.navigation(pages, position="top", expanded=True).run()

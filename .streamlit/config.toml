@@ -6,5 +6,8 @@ secondaryBackgroundColor = "#F6F8FA"
 textColor = "#1F2328"
 font = "sans serif"
 
+[client]
+toolbarMode = "minimal"
+
 [browser]
 gatherUsageStats = false
