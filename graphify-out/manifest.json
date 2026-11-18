@@ -31,9 +31,9 @@
     "semantic_hash": ""
   },
   "src/inference.py": {
-    "mtime": 1795021064.2658155,
-    "seen": 1795021144.7958798,
-    "ast_hash": "b43cac06b0421f590a71b7f19002f973",
+    "mtime": 1795021844.1795816,
+    "seen": 1795021914.8214781,
+    "ast_hash": "ce58862f92fbdf6ae070ea9a9c3d8764",
     "semantic_hash": ""
   },
   "src/validation.py": {
@@ -43,9 +43,9 @@
     "semantic_hash": ""
   },
   "tests/test_inference.py": {
-    "mtime": 1795021109.0820007,
-    "seen": 1795021144.7958798,
-    "ast_hash": "ad30e138d7858247ebd6d67ffc0c0e4f",
+    "mtime": 1795021844.1795816,
+    "seen": 1795021914.8214781,
+    "ast_hash": "a6d1f5ba28dda765e6cd8a596a84aaad",
     "semantic_hash": ""
   },
   "tests/test_validation.py": {
@@ -55,9 +55,9 @@
     "semantic_hash": ""
   },
   "docs/plan/architecture.md": {
-    "mtime": 1795021472.6764753,
-    "seen": 1795021485.5314705,
-    "ast_hash": "912845f9a4f8db9d27c08a65edd44831",
+    "mtime": 1795021908.6366465,
+    "seen": 1795021914.8214781,
+    "ast_hash": "7f1bfa9c2ad6aa3adc07a6ef023a3f87",
     "semantic_hash": ""
   },
   "requirements.txt": {
@@ -67,9 +67,9 @@
     "semantic_hash": ""
   },
   "app.py": {
-    "mtime": 1795021472.6539922,
-    "seen": 1795021485.5314705,
-    "ast_hash": "22798d29a4917cd78eb8da3c74fa9f5f",
+    "mtime": 1795021844.1795816,
+    "seen": 1795021914.8214781,
+    "ast_hash": "037da0915fdfa9274babac8d04ee56f8",
     "semantic_hash": ""
   }
 }

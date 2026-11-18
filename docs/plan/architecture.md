@@ -92,11 +92,11 @@ Handwriting-Identification/
   - Jika gagal, lempar `ValueError` dengan pesan bahasa Indonesia yang jelas untuk user.
 
 ### `src/inference.py`
-- `ensure_model_available(path: Path = TFLITE_PATH) -> Path`: Jika `TFLITE_PATH` ada, kembalikan. Jika tidak ada dan `MODEL_URL` tersedia, unduh menggunakan `urllib.request` (stdlib). Jika keduanya tidak ada, lempar `FileNotFoundError`.
+- `ensure_model_available(model_url: str | None = None, min_size_bytes: int = 100 * 1024 * 1024) -> Path`: Jika `TFLITE_PATH` ada, kembalikan. Jika tidak, unduh `model_url or MODEL_URL` via `urllib.request.urlopen(timeout=60)` ke file `.tmp`, verifikasi ukuran `>= min_size_bytes` (jika kurang: hapus `.tmp`, lempar `ValueError`), lalu `os.replace` atomik ke `TFLITE_PATH` agar file tidak pernah korup. Tanpa URL → `FileNotFoundError`.
 - `load_class_names(path: Path = CLASS_NAMES_PATH) -> dict[int, str]`: Muat dan validasi JSON 45 mapping (key dikonversi ke `int`).
-- `load_inference_model(path: Path = TFLITE_PATH) -> tf.lite.Interpreter`: Panggil `ensure_model_available`, buat `tf.lite.Interpreter`, lalu `allocate_tensors()`. **Satu-satunya loader** (lokal & produksi identik).
+- `load_inference_model(model_url: str | None = None) -> tf.lite.Interpreter`: Panggil `ensure_model_available(model_url)`, buat `tf.lite.Interpreter`, lalu `allocate_tensors()`. **Satu-satunya loader** (lokal & produksi identik).
 - `preprocess_image(img: Image.Image) -> np.ndarray`: Konversi RGB -> resize `(224, 224)` -> `float32 / 255.0` -> shape `(1, 224, 224, 3)`.
-- `predict_writer(interpreter, img: Image.Image, class_names: dict[int, str], top_k: int = 3) -> dict`: Set input tensor, `invoke()`, ambil output `(45,)`, argsort Top-K.
+- `predict_writer(interpreter, img: Image.Image, class_names: dict[int, str], top_k: int = 3) -> dict`: `set_tensor`/`invoke`/`get_tensor` dibungkus `threading.Lock` modul (interpreter di-cache lintas sesi Streamlit, tidak thread-safe), lalu argsort Top-K.
   - Return:
     ```python
     {
@@ -111,24 +111,18 @@ Handwriting-Identification/
 - Verifikasi ukuran `< 300 MB` dan **paritas fungsional** pada beberapa sampel `MLD/` (satu per kelas terpilih): `argmax` wajib identik di semua sampel, dan `max|keras−tflite| < 1e-2` hanya digate pada sampel ber-confidence `>= LOW_CONFIDENCE_THRESHOLD` (sampel low-confidence cukup argmax sama; noise Float16 teramplifikasi absolut). Gagal → `AssertionError`.
 
 ### `app.py` (Streamlit UI)
-- Load model dan `class_names` sekali saja menggunakan `@st.cache_resource`.
-- Layout bersih, responsif, tanpa CSS hack berlebihan:
-  - Header & deskripsi singkat (termasuk disclaimer *closed-set* 45 penulis).
-  - File uploader (drag-and-drop `.jpg`, `.jpeg`, `.png`, `max_upload_size=5` MB).
-  - Preview gambar yang diunggah.
-  - Tombol/aksi prediksi dengan `st.spinner`.
-  - Hasil utama: Code Name penulis + persentase confidence.
-  - Jika `is_low_confidence == True`: tampilkan `st.warning` bahwa confidence rendah (gambar mungkin buram, berbeda dari data training, non-tulisan tangan, atau penulis di luar 45 kelas).
-  - Tabel/progress bar Top-3 kandidat prediksi.
-  - Expander/sidebar informasi model (InceptionV3 `mixed7`, input 224x224, 45 kelas anonim).
-  - Tangani semua error (`ValueError`, `FileNotFoundError`, exception inference) secara aman tanpa menampilkan traceback mentah ke pengguna.
+- `MODEL_URL` diambil dari `st.secrets["MODEL_URL"]` bila ada, fallback ke `src.config.MODEL_URL` (aman saat `secrets.toml` tidak ada di lokal).
+- Model TFLite + `class_names` dimuat sekali via `@st.cache_resource` (lazy pada prediksi pertama).
+- Alur: header + disclaimer *closed-set* → sidebar info model → uploader (`max_upload_size=5`) → `validate_uploaded_image` → preview → tombol "Identifikasi Penulis" → `st.spinner` → `predict_writer`.
+- Hasil: `st.metric` Top-1 (code name + confidence %), `st.warning` bila low-confidence (<50%), Top-3 dengan `st.progress` + persentase.
+- Error: `ValueError` validasi, `FileNotFoundError` model, exception umum → `st.error` Bahasa Indonesia tanpa traceback mentah.
 
 ## 7. Privasi, Risiko Teknis & Mitigasi
 1. **Privasi Dataset Mahasiswa:** Folder `MLD/` wajib berada di `.gitignore` dan **tidak pernah** di-commit ke GitHub. Aplikasi hanya menyimpan `class_names.json` yang berisi *code name* anonim.
 2. **Ukuran Model & Batas RAM Streamlit Cloud (~1 GB):**
    - *Keputusan:* Inference memakai `best_model.tflite` (TFLite **Float16**, ~233 MB) alih-alih `.keras` (467 MB), memangkas bobot di RAM ~50% dan memakai satu loader TFLite untuk lokal & produksi.
    - *Verifikasi:* `convert_tflite.py` memastikan ukuran `< 300 MB`, `argmax` 5/5 identik, dan `max|keras−tflite| < 1e-2` pada sampel confident sebelum artifact dipakai.
-   - *Hosting:* `best_model.tflite` (>100 MB) di-host di **GitHub Releases** / **Hugging Face Hub**; set `MODEL_URL` sebagai **environment variable** (bukan hanya `st.secrets`, karena `src/config.py` membaca `os.getenv`). Unduhan terjadi sekali saat cold start (idealnya ber-timeout + cek ukuran file).
+   - *Hosting:* `best_model.tflite` (>100 MB) di-host di **GitHub Releases** / **Hugging Face Hub**; set `MODEL_URL` di Streamlit Cloud **Secrets** (dibaca `app.py` via `st.secrets`, fallback ke environment variable). Unduhan ber-timeout 60 dtk + cek ukuran + `os.replace` atomik.
    - *Sisa risiko:* `tensorflow-cpu` tetap memuat runtime TF; jika RAM masih menembus 1 GB saat uji deploy, evaluasi `tflite-runtime` atau retrain head dengan `GlobalAveragePooling2D` (perlu persetujuan pemilik proyek).
 3. **Input Non-Tulisan Tangan / Penulis di Luar Dataset:** Softmax selalu menghasilkan total probabilitas 100% ke 45 kelas. Aplikasi wajib menampilkan disclaimer dan peringatan saat confidence < 50%.
 
@@ -145,6 +139,7 @@ Handwriting-Identification/
   *Hasil (2026-11-18):* `best_model.tflite` = 233,25 MB; argmax 5/5 identik; `max|keras−tflite|` sampel confident = 0,002219; `pytest` 14 passed; smoke `MLD/D230023` → `D230023` (0,9991).
 - [x] **M5 — Fondasi UI Streamlit:** `app.py` (layout, upload, validasi, preview, info model) selesai; integrasi model sengaja ditunda ke M6. *Acceptance:* AppTest startup 0 exception; `pytest` 14 passed.
   *Hasil (2026-11-19):* `app.py` dibuat; `AppTest` startup 0 exception; preview/tombol terverifikasi via AppTest terisolasi; error `ValueError` → `st.error`.
-- [ ] **M6 — Integrasi Inference ke UI:** Hubungkan `app.py` dengan `src/inference.py` (`@st.cache_resource`, Top-1, Top-3, confidence bar, low-confidence warning, error handling). Karena interpreter di-cache lintas sesi, serialisasi pemanggilan `predict_writer` dengan `threading.Lock` (interpreter TFLite tidak thread-safe). *Acceptance:* Upload gambar tulisan tangan menghasilkan prediksi *code name* & Top-3 secara end-to-end.
+- [x] **M6 — Integrasi Inference ke UI:** `app.py` terhubung ke `src/inference.py` (`@st.cache_resource`, spinner, Top-1 metric, low-confidence warning, Top-3 progress, error handling). Interpreter di-cache lintas sesi sehingga `predict_writer` diserialisasi dengan `threading.Lock`. *Acceptance:* Upload gambar tulisan tangan menghasilkan prediksi *code name* & Top-3 secara end-to-end.
+  *Hasil (2026-11-19):* `threading.Lock` + unduhan atomik (timeout 60 dtk, cek `min_size_bytes`, `.tmp` + `os.replace`) diterapkan; `MODEL_URL` dari `st.secrets` + fallback env; `pytest` 16 passed (termasuk end-to-end validate→predict); AppTest startup 0 exception; headless health OK.
 - [ ] **M7 — Testing, Review & Audit:** Jalankan `pytest`, uji skenario edge-case (file bukan gambar, file >5MB, gambar non-tulisan tangan), jalankan `ponytail-review` dan `ponytail-audit`.
 - [ ] **M8 — Deployment Gratis:** Upload `best_model.tflite` ke GitHub Releases / Hugging Face, set `MODEL_URL` (environment variable) di Streamlit Cloud, push repo bersih ke GitHub, deploy ke Streamlit Community Cloud, verifikasi live URL & pemakaian RAM.

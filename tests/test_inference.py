@@ -1,3 +1,4 @@
+import io
 from pathlib import Path
 
 import numpy as np
@@ -6,6 +7,7 @@ from PIL import Image
 
 from src import inference
 from src.config import TFLITE_PATH
+from src.validation import validate_uploaded_image
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_IMAGE = next((ROOT / "MLD").glob("*/*.jpg"), None)
@@ -36,28 +38,47 @@ def test_preprocess_image_shape_and_range():
     assert 0.0 <= x.min() and x.max() <= 1.0
 
 
-def test_ensure_model_available_returns_existing(tmp_path):
+def test_ensure_model_available_returns_existing(monkeypatch, tmp_path):
     model = tmp_path / "model.tflite"
     model.write_bytes(b"x")
-    assert inference.ensure_model_available(model) == model
+    monkeypatch.setattr(inference, "TFLITE_PATH", model)
+    assert inference.ensure_model_available() == model
 
 
 def test_ensure_model_available_missing_raises(monkeypatch, tmp_path):
+    monkeypatch.setattr(inference, "TFLITE_PATH", tmp_path / "missing.tflite")
     monkeypatch.setattr(inference, "MODEL_URL", "")
     with pytest.raises(FileNotFoundError):
-        inference.ensure_model_available(tmp_path / "missing.tflite")
+        inference.ensure_model_available()
 
 
 def test_ensure_model_available_downloads(monkeypatch, tmp_path):
     target = tmp_path / "downloaded.tflite"
+    monkeypatch.setattr(inference, "TFLITE_PATH", target)
     monkeypatch.setattr(inference, "MODEL_URL", "http://example.test/model.tflite")
     monkeypatch.setattr(
         inference.urllib.request,
-        "urlretrieve",
-        lambda url, path: Path(path).write_bytes(b"x"),
+        "urlopen",
+        lambda url, timeout: io.BytesIO(b"x"),
     )
-    assert inference.ensure_model_available(target) == target
+    assert inference.ensure_model_available(min_size_bytes=1) == target
     assert target.read_bytes() == b"x"
+    assert not target.with_name(target.name + ".tmp").exists()
+
+
+def test_ensure_model_available_rejects_small_download(monkeypatch, tmp_path):
+    target = tmp_path / "downloaded.tflite"
+    monkeypatch.setattr(inference, "TFLITE_PATH", target)
+    monkeypatch.setattr(inference, "MODEL_URL", "http://example.test/model.tflite")
+    monkeypatch.setattr(
+        inference.urllib.request,
+        "urlopen",
+        lambda url, timeout: io.BytesIO(b"short"),
+    )
+    with pytest.raises(ValueError, match="terlalu kecil"):
+        inference.ensure_model_available(min_size_bytes=100)
+    assert not target.exists()
+    assert not target.with_name(target.name + ".tmp").exists()
 
 
 def test_predict_writer_contract(interpreter, class_names):
@@ -81,3 +102,13 @@ def test_low_confidence_flag(interpreter, class_names, monkeypatch):
         interpreter, Image.open(SAMPLE_IMAGE).convert("RGB"), class_names
     )
     assert result["is_low_confidence"] is True
+
+
+def test_end_to_end_validate_then_predict(interpreter, class_names):
+    if SAMPLE_IMAGE is None:
+        pytest.skip("tidak ada sampel MLD")
+    image = validate_uploaded_image(SAMPLE_IMAGE.read_bytes(), SAMPLE_IMAGE.name)
+    result = inference.predict_writer(interpreter, image, class_names)
+    assert result["top_prediction"]["code_name"] in class_names.values()
+    assert len(result["top_k"]) == 3
+    assert 0.0 <= result["top_prediction"]["confidence"] <= 1.0

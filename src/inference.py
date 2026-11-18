@@ -1,4 +1,7 @@
 import json
+import os
+import shutil
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -15,18 +18,37 @@ from .config import (
     TFLITE_PATH,
 )
 
+_INFERENCE_LOCK = threading.Lock()
 
-def ensure_model_available(path: Path = TFLITE_PATH) -> Path:
-    if path.exists():
-        return path
-    if MODEL_URL:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(MODEL_URL, path)
-        return path
-    raise FileNotFoundError(
-        "File model tidak ditemukan. Letakkan best_model.tflite di folder aplikasi "
-        "atau set environment variable MODEL_URL."
-    )
+
+def ensure_model_available(
+    model_url: str | None = None,
+    min_size_bytes: int = 100 * 1024 * 1024,
+) -> Path:
+    if TFLITE_PATH.exists():
+        return TFLITE_PATH
+    url = model_url or MODEL_URL
+    if not url:
+        raise FileNotFoundError(
+            "File model tidak ditemukan. Letakkan best_model.tflite di folder aplikasi "
+            "atau set MODEL_URL."
+        )
+
+    TFLITE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = TFLITE_PATH.with_name(TFLITE_PATH.name + ".tmp")
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response, open(tmp_path, "wb") as out:
+            shutil.copyfileobj(response, out)
+        size = tmp_path.stat().st_size
+        if size < min_size_bytes:
+            raise ValueError(
+                f"Unduhan model terlalu kecil ({size} byte); minimal {min_size_bytes} byte."
+            )
+        os.replace(tmp_path, TFLITE_PATH)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return TFLITE_PATH
 
 
 def load_class_names(path: Path = CLASS_NAMES_PATH) -> dict[int, str]:
@@ -38,10 +60,10 @@ def load_class_names(path: Path = CLASS_NAMES_PATH) -> dict[int, str]:
     return mapping
 
 
-def load_inference_model(path: Path = TFLITE_PATH) -> tf.lite.Interpreter:
+def load_inference_model(model_url: str | None = None) -> tf.lite.Interpreter:
     # shortcut: tf.lite.Interpreter deprecated di TF 2.20+ tapi masih ada di 2.21
     # dan ikut tensorflow-cpu; pindah ke ai_edge_litert jika TF menghapusnya.
-    path = ensure_model_available(path)
+    path = ensure_model_available(model_url=model_url)
     interpreter = tf.lite.Interpreter(model_path=str(path))
     interpreter.allocate_tensors()
     return interpreter
@@ -58,9 +80,11 @@ def predict_writer(interpreter, img: Image.Image, class_names: dict[int, str], t
     input_index = interpreter.get_input_details()[0]["index"]
     output_index = interpreter.get_output_details()[0]["index"]
 
-    interpreter.set_tensor(input_index, x)
-    interpreter.invoke()
-    probs = interpreter.get_tensor(output_index)[0]
+    # Interpreter TFLite tidak thread-safe; serialisasi karena di-cache lintas sesi.
+    with _INFERENCE_LOCK:
+        interpreter.set_tensor(input_index, x)
+        interpreter.invoke()
+        probs = interpreter.get_tensor(output_index)[0]
 
     order = np.argsort(probs)[::-1][:top_k]
     top_k_list = [
