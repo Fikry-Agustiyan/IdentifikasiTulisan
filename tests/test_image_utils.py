@@ -2,7 +2,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from src.image_utils import apply_exif_transpose, make_thumbnail, rotate_clockwise
+from src.image_utils import apply_exif_transpose, fit_preview_image, rotate_clockwise
 
 
 def test_rotate_clockwise_swaps_dimensions():
@@ -15,11 +15,20 @@ def test_rotate_clockwise_four_times_restores_dimensions():
     assert rotate_clockwise(img, 4).size == (100, 50)
 
 
-def test_make_thumbnail_respects_max_side_and_returns_png():
-    img = Image.new("RGB", (1000, 500))
-    data = make_thumbnail(img, max_side=240)
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    assert max(Image.open(BytesIO(data)).size) <= 240
+def test_fit_preview_image_caps_landscape_and_preserves_ratio():
+    img = Image.new("RGB", (3000, 315))
+    preview = fit_preview_image(img)
+    assert preview.size == (520, 260)
+    assert img.size == (3000, 315)
+
+
+def test_fit_preview_image_caps_portrait_and_does_not_upscale():
+    img = Image.new("RGB", (315, 3000))
+    preview = fit_preview_image(img)
+    assert preview.size == (520, 260)
+
+    small = Image.new("RGB", (100, 50))
+    assert fit_preview_image(small).size == (520, 260)
 
 
 def test_apply_exif_transpose_without_exif_keeps_size():

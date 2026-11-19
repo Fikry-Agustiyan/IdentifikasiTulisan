@@ -17,6 +17,8 @@ MLD/
 
 # Environment & OS
 .env
+.streamlit/secrets.toml
 .DS_Store
 Thumbs.db
 *.tflite
+*.tflite.tmp

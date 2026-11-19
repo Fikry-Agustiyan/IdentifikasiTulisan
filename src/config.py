@@ -9,9 +9,11 @@ MODEL_URL = os.getenv("MODEL_URL", "")          # auto-download .tflite saat dep
 CLASS_NAMES_PATH = BASE_DIR / "class_names.json"
 
 IMG_SIZE = (224, 224)
+NUM_CLASSES = 45
 MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
 MIN_IMAGE_DIMENSION = 32
 MAX_IMAGE_PIXELS = 50_000_000
+MAX_MODEL_SIZE_BYTES = 300 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 LOW_CONFIDENCE_THRESHOLD = 0.50
 TOP_K = 3

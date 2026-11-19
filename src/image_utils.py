@@ -1,5 +1,3 @@
-from io import BytesIO
-
 from PIL import Image, ImageOps
 
 
@@ -13,10 +11,21 @@ def rotate_clockwise(img: Image.Image, times: int = 1) -> Image.Image:
     return img.rotate(-90 * (times % 4), expand=True)
 
 
-def make_thumbnail(img: Image.Image, max_side: int = 240) -> bytes:
-    """Salin gambar, kecilkan agar sisi terpanjang <= max_side, return bytes PNG."""
-    thumb = img.copy()
-    thumb.thumbnail((max_side, max_side))
-    buffer = BytesIO()
-    thumb.save(buffer, format="PNG")
-    return buffer.getvalue()
+def fit_preview_image(
+    img: Image.Image, max_width: int = 520, max_height: int = 260
+) -> Image.Image:
+    """Buat preview berukuran kotak yang konsisten tanpa merusak rasio."""
+    if img.mode not in ("RGB", "RGBA"):
+        img = img.convert("RGBA")
+
+    frame = Image.new("RGB", (max_width, max_height), (245, 246, 243))
+    fitted = img.copy()
+    fitted.thumbnail((max_width - 32, max_height - 32))
+    left = (frame.width - fitted.width) // 2
+    top = (frame.height - fitted.height) // 2
+
+    if fitted.mode == "RGBA":
+        frame.paste(fitted, (left, top), fitted)
+    else:
+        frame.paste(fitted, (left, top))
+    return frame

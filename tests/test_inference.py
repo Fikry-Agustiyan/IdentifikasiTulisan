@@ -1,4 +1,5 @@
 import io
+import json
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,22 @@ def test_load_class_names(class_names):
     assert all(isinstance(k, int) for k in class_names)
 
 
+def test_load_class_names_rejects_wrong_count(tmp_path):
+    path = tmp_path / "class_names.json"
+    path.write_text('{"0": "D230023"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="tepat 45"):
+        inference.load_class_names(path)
+
+
+def test_load_class_names_rejects_duplicate_values(tmp_path):
+    mapping = {str(index): f"D{index:06d}" for index in range(45)}
+    mapping["1"] = mapping["0"]
+    path = tmp_path / "class_names.json"
+    path.write_text(json.dumps(mapping), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplikat"):
+        inference.load_class_names(path)
+
+
 def test_preprocess_image_shape_and_range():
     x = inference.preprocess_image(Image.new("RGB", (300, 200), color=(128, 64, 32)))
     assert x.shape == (1, 224, 224, 3)
@@ -42,7 +59,16 @@ def test_ensure_model_available_returns_existing(monkeypatch, tmp_path):
     model = tmp_path / "model.tflite"
     model.write_bytes(b"x")
     monkeypatch.setattr(inference, "TFLITE_PATH", model)
-    assert inference.ensure_model_available() == model
+    assert inference.ensure_model_available(min_size_bytes=1) == model
+
+
+def test_ensure_model_available_rejects_too_small_existing(monkeypatch, tmp_path):
+    model = tmp_path / "model.tflite"
+    model.write_bytes(b"x")  # 1 byte, terlalu kecil untuk default 100 MB
+    monkeypatch.setattr(inference, "TFLITE_PATH", model)
+    monkeypatch.setattr(inference, "MODEL_URL", "")
+    with pytest.raises(FileNotFoundError, match="rusak"):
+        inference.ensure_model_available()
 
 
 def test_ensure_model_available_missing_raises(monkeypatch, tmp_path):
@@ -79,6 +105,32 @@ def test_ensure_model_available_rejects_small_download(monkeypatch, tmp_path):
         inference.ensure_model_available(min_size_bytes=100)
     assert not target.exists()
     assert not target.with_name(target.name + ".tmp").exists()
+
+
+def test_ensure_model_available_rejects_non_http_url(monkeypatch, tmp_path):
+    monkeypatch.setattr(inference, "TFLITE_PATH", tmp_path / "downloaded.tflite")
+    with pytest.raises(ValueError, match="HTTP"):
+        inference.ensure_model_available("file:///tmp/model.tflite", min_size_bytes=1)
+
+
+def test_ensure_model_available_rejects_oversized_download(monkeypatch, tmp_path):
+    target = tmp_path / "downloaded.tflite"
+    monkeypatch.setattr(inference, "TFLITE_PATH", target)
+    monkeypatch.setattr(inference, "MODEL_URL", "https://example.test/model.tflite")
+    monkeypatch.setattr(inference, "MAX_MODEL_SIZE_BYTES", 4)
+    monkeypatch.setattr(
+        inference.urllib.request,
+        "urlopen",
+        lambda url, timeout: io.BytesIO(b"12345"),
+    )
+    with pytest.raises(ValueError, match="melebihi"):
+        inference.ensure_model_available(min_size_bytes=1)
+    assert not target.exists()
+
+
+def test_predict_writer_rejects_invalid_top_k(interpreter, class_names):
+    with pytest.raises(ValueError, match="top_k"):
+        inference.predict_writer(interpreter, Image.new("RGB", (64, 64)), class_names, top_k=0)
 
 
 def test_predict_writer_contract(interpreter, class_names):

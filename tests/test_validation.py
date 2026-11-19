@@ -23,6 +23,11 @@ def test_rejects_unknown_extension():
         validate_uploaded_image(b"data", "sample.gif")
 
 
+def test_rejects_invalid_filename_type():
+    with pytest.raises(ValueError, match="Format file"):
+        validate_uploaded_image(b"data", None)
+
+
 def test_rejects_empty_file():
     with pytest.raises(ValueError, match="kosong"):
         validate_uploaded_image(b"", "sample.png")

@@ -1,4 +1,3 @@
-import os
 import json
 import tensorflow as tf
 from tensorflow.keras.applications.inception_v3 import InceptionV3
@@ -86,7 +85,7 @@ model.compile(
 )
 
 # 5. Callbacks & Training
-# Simpan model TERBAIK saja, dan hilangkan optimizer state untuk memperkecil ukuran file
+# Simpan model TERBAIK saja.
 checkpoint = ModelCheckpoint(
     'best_model.keras',
     monitor='val_accuracy',
