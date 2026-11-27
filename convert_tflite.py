@@ -1,113 +1,120 @@
-"""Konversi best_model.keras -> best_model.tflite (Float16) + uji paritas akurasi."""
+"""Konversi best_model.keras -> best_model.tflite (Float32) + uji paritas penuh."""
 import gc
 import os
-from pathlib import Path
 
 import numpy as np
 import tensorflow as tf
-from PIL import Image
 
 from src.config import (
-    LOW_CONFIDENCE_THRESHOLD,
-    MAX_MODEL_SIZE_BYTES,
+    MIN_MODEL_SIZE_BYTES,
     MODEL_PATH,
     TFLITE_PATH,
 )
-from src.inference import preprocess_image
+from src.inference import _validate_interpreter_contract
+from train import load_preprocessed_arrays, prepare_splits
 
-MLD_DIR = Path(__file__).resolve().parent / "MLD"
-SAMPLE_COUNT = 5
-PARITY_TOLERANCE = 1e-2
-def collect_samples(n: int = SAMPLE_COUNT) -> list[Path]:
-    if n < 1:
-        raise ValueError("Jumlah sampel parity harus positif.")
-    classes = sorted(p for p in MLD_DIR.iterdir() if p.is_dir())
-    step = max(1, len(classes) // n)
-    samples = []
-    for cls in classes[::step][:n]:
-        first = sorted(
-            p
-            for p in cls.iterdir()
-            if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
-        )[:1]
-        samples.extend(first)
-    return samples
+CONVERTED_MAX_SIZE_BYTES = 50 * 1024 * 1024
+MIN_ARGMAX_MATCH_RATE = 0.99
+MAX_ACCURACY_DIFF = 0.01
+
+
+def evaluate_parity(
+    keras_probs: np.ndarray,
+    tflite_probs: np.ndarray,
+    labels_one_hot: np.ndarray,
+    min_match_rate: float = MIN_ARGMAX_MATCH_RATE,
+    max_acc_diff: float = MAX_ACCURACY_DIFF,
+) -> dict[str, float]:
+    """Bandingkan prediksi Keras vs TFLite pada seluruh hold-out test set."""
+    if keras_probs.shape != tflite_probs.shape or keras_probs.ndim != 2:
+        raise ValueError("Shape probabilitas Keras dan TFLite tidak sesuai.")
+    if len(keras_probs) == 0:
+        raise ValueError("Tidak ada sampel evaluasi untuk uji paritas.")
+    if labels_one_hot.shape != keras_probs.shape:
+        raise ValueError("Shape label tidak cocok dengan probabilitas model.")
+
+    true_labels = np.argmax(labels_one_hot, axis=1)
+    keras_pred = np.argmax(keras_probs, axis=1)
+    tflite_pred = np.argmax(tflite_probs, axis=1)
+
+    keras_acc = float(np.mean(keras_pred == true_labels))
+    tflite_acc = float(np.mean(tflite_pred == true_labels))
+    acc_diff = abs(keras_acc - tflite_acc)
+    match_rate = float(np.mean(keras_pred == tflite_pred))
+    max_prob_diff = float(np.max(np.abs(keras_probs - tflite_probs)))
+
+    if match_rate < min_match_rate:
+        raise ValueError(
+            f"Argmax match rate terlalu rendah: {match_rate:.4f} < {min_match_rate:.4f}"
+        )
+    if acc_diff > max_acc_diff:
+        raise ValueError(
+            f"Selisih akurasi Keras vs TFLite terlalu besar: {acc_diff:.4f} > {max_acc_diff:.4f}"
+        )
+
+    return {
+        "samples": float(len(true_labels)),
+        "keras_acc": keras_acc,
+        "tflite_acc": tflite_acc,
+        "acc_diff": acc_diff,
+        "argmax_match_rate": match_rate,
+        "max_prob_diff": max_prob_diff,
+    }
 
 
 def main() -> None:
-    samples = collect_samples()
-    if not samples:
-        raise SystemExit("Tidak ada sampel MLD untuk uji paritas.")
+    _, _, test_samples, _, _ = prepare_splits()
+    if not test_samples:
+        raise SystemExit("Tidak ada sampel hold-out test MLD untuk uji paritas.")
+
+    x_test, y_test = load_preprocessed_arrays(test_samples)
 
     keras_model = tf.keras.models.load_model(MODEL_PATH, compile=False)
-    keras_preds = []
-    for path in samples:
-        img = Image.open(path).convert("RGB")
-        keras_preds.append(keras_model.predict(preprocess_image(img), verbose=0)[0])
+    keras_probs = np.asarray(keras_model.predict(x_test, batch_size=32, verbose=0), dtype=np.float32)
 
     converter = tf.lite.TFLiteConverter.from_keras_model(keras_model)
-    converter.optimizations = [tf.lite.Optimize.DEFAULT]
-    converter.target_spec.supported_types = [tf.float16]
     tflite_model = converter.convert()
 
     del keras_model
     gc.collect()
 
-    # Tulis ke file sementara; artifact produksi hanya diganti setelah semua
-    # pemeriksaan lulus agar konversi gagal tidak meninggalkan model tak teruji.
     tmp_path = TFLITE_PATH.with_name(TFLITE_PATH.name + ".tmp")
     try:
         tmp_path.write_bytes(tflite_model)
         size_bytes = tmp_path.stat().st_size
-        print(f"best_model.tflite: {size_bytes / 1048576:.2f} MB")
-        if size_bytes >= MAX_MODEL_SIZE_BYTES:
+        size_mb = size_bytes / 1048576
+        print(f"best_model.tflite: {size_mb:.2f} MB")
+        if size_bytes < MIN_MODEL_SIZE_BYTES:
             raise ValueError(
-                f"Ukuran {size_bytes / 1048576:.2f} MB melebihi batas 300 MB."
+                f"Ukuran {size_mb:.2f} MB terlalu kecil (< {MIN_MODEL_SIZE_BYTES / 1048576:.2f} MB)."
             )
+        if size_bytes > CONVERTED_MAX_SIZE_BYTES:
+            raise ValueError(f"Ukuran {size_mb:.2f} MB melebihi batas 50 MB.")
 
         interpreter = tf.lite.Interpreter(model_path=str(tmp_path))
         interpreter.allocate_tensors()
+        _validate_interpreter_contract(interpreter)
         input_index = interpreter.get_input_details()[0]["index"]
         output_index = interpreter.get_output_details()[0]["index"]
 
-        # Paritas fungsional: argmax wajib sama di semua sampel; toleransi numerik
-        # hanya digate pada sampel ber-confidence >= ambang aplikasi (low-confidence
-        # memang diberi warning dan noise Float16 teramplifikasi secara absolut).
-        max_confident_diff = 0.0
-        for path, keras_pred in zip(samples, keras_preds):
-            img = Image.open(path).convert("RGB")
-            interpreter.set_tensor(input_index, preprocess_image(img))
+        tflite_probs = np.empty_like(keras_probs)
+        for idx in range(len(x_test)):
+            interpreter.set_tensor(input_index, x_test[idx : idx + 1])
             interpreter.invoke()
-            tflite_pred = interpreter.get_tensor(output_index)[0]
+            tflite_probs[idx] = interpreter.get_tensor(output_index)[0]
 
-            keras_argmax = int(np.argmax(keras_pred))
-            tflite_argmax = int(np.argmax(tflite_pred))
-            confidence = float(keras_pred[keras_argmax])
-            diff = float(np.max(np.abs(keras_pred - tflite_pred)))
-            gated = confidence >= LOW_CONFIDENCE_THRESHOLD
-            if gated:
-                max_confident_diff = max(max_confident_diff, diff)
-
-            print(
-                f"  {path.parent.name}/{path.name}: conf={confidence:.3f} "
-                f"argmax_match={keras_argmax == tflite_argmax} max|diff|={diff:.6f} "
-                f"{'(di-gate)' if gated else '(low-confidence, argmax saja)'}"
-            )
-            if keras_argmax != tflite_argmax:
-                raise ValueError(f"Argmax Keras vs TFLite berbeda pada {path}.")
-
+        metrics = evaluate_parity(keras_probs, tflite_probs, y_test)
         print(
-            f"Paritas numerik sampel confident: {max_confident_diff:.6f} "
-            f"(toleransi {PARITY_TOLERANCE})"
+            f"Uji paritas ({int(metrics['samples'])} sampel test): "
+            f"keras_acc={metrics['keras_acc']:.4f}, "
+            f"tflite_acc={metrics['tflite_acc']:.4f}, "
+            f"match_rate={metrics['argmax_match_rate']:.4f}, "
+            f"max|diff|={metrics['max_prob_diff']:.6f}"
         )
-        if max_confident_diff >= PARITY_TOLERANCE:
-            raise ValueError(
-                f"Paritas numerik gagal: {max_confident_diff:.6f} >= {PARITY_TOLERANCE}"
-            )
         os.replace(tmp_path, TFLITE_PATH)
     finally:
         tmp_path.unlink(missing_ok=True)
-    print("OK: konversi & paritas fungsional lulus.")
+    print("OK: konversi & uji paritas penuh lulus.")
 
 
 if __name__ == "__main__":
