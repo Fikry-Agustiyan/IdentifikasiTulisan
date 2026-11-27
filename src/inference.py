@@ -47,6 +47,8 @@ def ensure_model_available(
     _validate_model_url(url)
     TFLITE_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _MODEL_DOWNLOAD_LOCK:
+        if TFLITE_PATH.exists() and TFLITE_PATH.stat().st_size >= min_size_bytes:
+            return TFLITE_PATH
         tmp_path = None
         try:
             with urllib.request.urlopen(url, timeout=60) as response:

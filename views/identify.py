@@ -3,7 +3,7 @@ import logging
 import streamlit as st
 
 from src.config import LOW_CONFIDENCE_THRESHOLD
-from src.image_utils import apply_exif_transpose, fit_preview_image, rotate_clockwise
+from src.image_utils import fit_preview_image, rotate_clockwise
 from src.inference import predict_writer
 from src.validation import validate_uploaded_image
 from views.common import (
@@ -107,7 +107,6 @@ def render() -> None:
             except ValueError as error:
                 st.error(str(error))
             else:
-                image = apply_exif_transpose(image)
                 image = rotate_clockwise(image, rotation)
 
                 preview = fit_preview_image(image, PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT)

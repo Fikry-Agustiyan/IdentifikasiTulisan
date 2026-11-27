@@ -9,6 +9,7 @@ from .config import (
     MAX_IMAGE_PIXELS,
     MIN_IMAGE_DIMENSION,
 )
+from .image_utils import apply_exif_transpose
 
 # Guard Pillow terhadap "decompression bomb": file kecil, piksel raksasa.
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
@@ -32,7 +33,7 @@ def validate_uploaded_image(file_bytes: bytes, filename: str) -> Image.Image:
                 )
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise ValueError("Gambar terlalu besar untuk diproses.")
-            return image.convert("RGB")
+            return apply_exif_transpose(image).convert("RGB")
     except Image.DecompressionBombError:
         raise ValueError("Gambar terlalu besar untuk diproses.")
     except (Image.UnidentifiedImageError, OSError):
