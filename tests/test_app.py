@@ -6,27 +6,29 @@ from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 import views.identify
-from src.config import IMG_SIZE, NUM_CLASSES
+from src.config import IMG_SIZE, NUM_CLASSES, TOP_K
 
 APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
 FAKE_RESULT = {
     "top_prediction": {"code_name": "D230023", "confidence": 0.9},
     "top_k": [
         {"code_name": "D230023", "confidence": 0.9},
-        {"code_name": "D230024", "confidence": 0.05},
-        {"code_name": "D230025", "confidence": 0.05},
+        {"code_name": "D230024", "confidence": 0.04},
+        {"code_name": "D230025", "confidence": 0.03},
+        {"code_name": "D230026", "confidence": 0.02},
+        {"code_name": "D230027", "confidence": 0.01},
     ],
     "is_low_confidence": False,
 }
 
 
-def sample_png() -> bytes:
+def sample_png(size=(120, 80)) -> bytes:
     buffer = BytesIO()
-    Image.new("RGB", (64, 64)).save(buffer, format="PNG")
+    Image.new("RGB", size).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
-def test_app_starts_with_persistent_section_headers():
+def test_app_starts_with_clean_layout_and_neutral_placeholder():
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
 
     assert not at.exception
@@ -35,37 +37,79 @@ def test_app_starts_with_persistent_section_headers():
         "Hasil Identifikasi",
     ]
     assert len(at.file_uploader) == 1
-    assert any("Hasil prediksi akan muncul di sini." in info.value for info in at.info)
+    assert len(at.info) == 0
+    assert len(at.metric) == 0
+    assert any("Identifikasi Penulis" in caption.value for caption in at.caption)
     assert any("closed-set" in caption.value.lower() for caption in at.caption)
-    assert any("ringkasan keyakinan model" in markdown.value for markdown in at.markdown)
-    assert all("83.95%." not in caption.value for caption in at.caption)
 
 
-def test_result_card_renders_without_exception():
+def test_camera_input_mode_shows_camera_widget():
+    at = AppTest.from_file(APP_PATH, default_timeout=60).run()
+    at.radio[0].set_value("Ambil Foto").run()
+
+    assert not at.exception
+    assert len(at.file_uploader) == 0
+    assert len(at.camera_input) == 1
+
+
+def test_result_card_renders_without_metrics_when_confident():
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
     at.file_uploader[0].set_value(("sample.png", sample_png(), "image/png")).run()
     at.session_state["last_result"] = FAKE_RESULT
     at.run()
 
     assert not at.exception
+    assert len(at.metric) == 0
     assert any(header.value == "D230023" for header in at.subheader)
-    assert any(metric.label == "Confidence" for metric in at.metric)
+    assert any("90.00%" in text.value for text in at.markdown)
+    assert any(f"Top-{TOP_K}" in caption.value for caption in at.caption)
 
 
-def test_rotate_and_new_file_clear_old_result():
+def test_low_confidence_or_thin_margin_shows_caution_warning():
+    low_result = {
+        "top_prediction": {"code_name": "D230023", "confidence": 0.42},
+        "top_k": [
+            {"code_name": "D230023", "confidence": 0.42},
+            {"code_name": "D230024", "confidence": 0.35},
+            {"code_name": "D230025", "confidence": 0.10},
+            {"code_name": "D230026", "confidence": 0.08},
+            {"code_name": "D230027", "confidence": 0.05},
+        ],
+        "is_low_confidence": True,
+    }
+    at = AppTest.from_file(APP_PATH, default_timeout=60).run()
+    at.file_uploader[0].set_value(("sample.png", sample_png(), "image/png")).run()
+    at.session_state["last_result"] = low_result
+    at.run()
+
+    assert not at.exception
+    assert all(header.value != "D230023" for header in at.subheader)
+    assert any("kemungkinan terdekat" in w.value.lower() for w in at.warning)
+    assert any("D230023" in w.value for w in at.warning)
+
+
+def test_rotate_crop_and_new_file_clear_old_result():
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
     at.file_uploader[0].set_value(("sample.png", sample_png(), "image/png")).run()
     at.session_state["last_result"] = FAKE_RESULT
+    at.run()
 
-    assert not any(button.label == "Atur ulang" for button in at.button)
-    next(button for button in at.button if button.label.startswith("Putar")).click().run()
+    at.radio(key="rotation_deg").set_value(90).run()
     assert "last_result" not in at.session_state
-    assert at.session_state["rotation"] == 1
+    assert at.session_state["rotation_deg"] == 90
+
+    at.session_state["last_result"] = FAKE_RESULT
+    at.run()
+    at.slider(key="crop_x").set_value((10, 90)).run()
+    assert "last_result" not in at.session_state
+    assert at.session_state["crop_x"] == (10, 90)
 
     at.session_state["last_result"] = FAKE_RESULT
     at.file_uploader[0].set_value(("second.png", sample_png(), "image/png")).run()
     assert "last_result" not in at.session_state
-    assert at.session_state["rotation"] == 0
+    assert at.session_state["rotation_deg"] == 0
+    assert at.session_state["crop_x"] == (0, 100)
+    assert at.session_state["crop_y"] == (0, 100)
     assert not at.exception
 
 
@@ -91,26 +135,38 @@ class _FakeInterpreter:
         return self._probs.reshape(1, NUM_CLASSES)
 
 
-def test_identify_button_runs_prediction_and_renders_result(monkeypatch):
+def test_identify_button_runs_prediction_with_rotated_cropped_image(monkeypatch):
     probs = np.full(NUM_CLASSES, 0.001, dtype=np.float32)
     probs[0] = 1.0 - float(probs[1:].sum())
     class_names = {i: f"D{i:06d}" for i in range(NUM_CLASSES)}
     class_names[0] = "D230023"
+
+    captured_sizes = []
+    orig_predict = views.identify.predict_writer
+
+    def spy_predict(interpreter, img, names, top_k=TOP_K):
+        captured_sizes.append(img.size)
+        return orig_predict(interpreter, img, names, top_k=top_k)
 
     monkeypatch.setattr(
         views.identify,
         "load_resources",
         lambda _url: (_FakeInterpreter(probs), class_names),
     )
+    monkeypatch.setattr(views.identify, "predict_writer", spy_predict)
 
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
-    at.file_uploader[0].set_value(("sample.png", sample_png(), "image/png")).run()
+    at.file_uploader[0].set_value(("sample.png", sample_png((200, 100)), "image/png")).run()
+    at.radio(key="rotation_deg").set_value(90).run()
+    at.slider(key="crop_x").set_value((25, 75)).run()
+    at.slider(key="crop_y").set_value((25, 75)).run()
+
     next(
         button for button in at.button if button.label == "Identifikasi Penulis"
     ).click().run()
 
     assert not at.exception
-    assert "last_result" in at.session_state
-    assert at.session_state["last_result"]["top_prediction"]["code_name"] == "D230023"
+    # (200, 100) rotated 90° -> (100, 200); cropped 50% x 50% -> (50, 100)
+    assert captured_sizes == [(50, 100)]
+    assert len(at.session_state["last_result"]["top_k"]) == TOP_K
     assert any(header.value == "D230023" for header in at.subheader)
-    assert any(metric.label == "Confidence" for metric in at.metric)

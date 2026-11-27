@@ -3,12 +3,9 @@ import pandas as pd
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from src.config import MODEL_URL, NUM_CLASSES
+from src.config import MODEL_URL
 from src.inference import load_class_names, load_inference_model
-from views.theme import FOREST, INK, LINE
-
-VAL_ACCURACY = 0.8395
-ARCHITECTURE = "InceptionV3 · mixed7"
+from views.theme import ACCENT, INK, LINE
 
 
 def format_pct(value: float) -> str:
@@ -29,9 +26,6 @@ def load_resources(model_url: str):
 
 def topk_chart(top_k: list[dict]) -> alt.Chart:
     """Bar chart horizontal probabilitas Top-K dengan label persentase."""
-    fg = INK
-    grid = LINE
-    accent = FOREST
     df = pd.DataFrame(
         {
             "code_name": [r["code_name"] for r in top_k],
@@ -44,15 +38,18 @@ def topk_chart(top_k: list[dict]) -> alt.Chart:
         x=alt.X("confidence:Q", title=None, scale=alt.Scale(domain=[0, 100])),
         tooltip=[
             alt.Tooltip("code_name:N", title="Penulis"),
-            alt.Tooltip("confidence:Q", title="Confidence (%)", format=".2f"),
+            alt.Tooltip("confidence:Q", title="Keyakinan (%)", format=".2f"),
         ],
     )
-    bars = base.mark_bar(color=accent, cornerRadiusEnd=4)
-    labels = base.mark_text(align="left", dx=4, color=fg).encode(text="label:N")
+    bars = base.mark_bar(color=ACCENT, cornerRadiusEnd=4)
+    labels = base.mark_text(align="left", dx=4, color=INK, clip=False).encode(
+        text="label:N"
+    )
+    chart_height = max(160, len(top_k) * 38)
     return (
         (bars + labels)
-        .properties(height=160)
+        .properties(height=chart_height)
         .configure_view(strokeWidth=0)
-        .configure_axis(labelColor=fg, titleColor=fg, gridColor=grid)
+        .configure_axis(labelColor=INK, titleColor=INK, gridColor=LINE)
         .configure(background="transparent")
     )

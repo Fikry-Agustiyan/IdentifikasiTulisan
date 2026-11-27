@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from src import inference
-from src.config import TFLITE_PATH
+from src.config import TFLITE_PATH, TOP_K
 from src.validation import validate_uploaded_image
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -140,7 +140,8 @@ def test_predict_writer_contract(interpreter, class_names):
         interpreter, Image.open(SAMPLE_IMAGE).convert("RGB"), class_names
     )
     assert set(result) == {"top_prediction", "top_k", "is_low_confidence"}
-    assert len(result["top_k"]) == 3
+    assert TOP_K == 5
+    assert len(result["top_k"]) == TOP_K
     assert result["top_prediction"] == result["top_k"][0]
     assert 0.0 <= result["top_prediction"]["confidence"] <= 1.0
     assert isinstance(result["is_low_confidence"], bool)
@@ -162,5 +163,5 @@ def test_end_to_end_validate_then_predict(interpreter, class_names):
     image = validate_uploaded_image(SAMPLE_IMAGE.read_bytes(), SAMPLE_IMAGE.name)
     result = inference.predict_writer(interpreter, image, class_names)
     assert result["top_prediction"]["code_name"] in class_names.values()
-    assert len(result["top_k"]) == 3
+    assert len(result["top_k"]) == TOP_K
     assert 0.0 <= result["top_prediction"]["confidence"] <= 1.0
