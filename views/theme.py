@@ -33,6 +33,8 @@ def render_styles() -> None:
             box-shadow: 6px 6px 0px {INK};
             border-radius: 0px;
             margin-bottom: 1.5rem;
+            max-width: 100%;
+            box-sizing: border-box;
         }}
         .nb-window-bar {{
             background: {BLUE_SOFT};
@@ -248,14 +250,14 @@ def render_styles() -> None:
         [data-testid="stButton"] button[kind="primary"] span {{
             font-weight: 700 !important;
         }}
-        [data-testid="stButton"] button:hover {{
+        [data-testid="stButton"] button:not(:disabled):hover {{
             background: {BLUE_PALE};
             color: {INK};
             border-color: {INK};
             transform: translate(2px, 2px);
             box-shadow: 2px 2px 0px {INK};
         }}
-        [data-testid="stButton"] button:active {{
+        [data-testid="stButton"] button:not(:disabled):active {{
             transform: translate(4px, 4px);
             box-shadow: 0px 0px 0px {INK};
         }}
@@ -265,18 +267,22 @@ def render_styles() -> None:
             border: 2px solid {INK};
             box-shadow: 4px 4px 0px {INK};
         }}
-        [data-testid="stButton"] button[kind="primary"]:hover {{
+        [data-testid="stButton"] button[kind="primary"]:disabled {{
+            opacity: 0.55;
+            cursor: not-allowed;
+        }}
+        [data-testid="stButton"] button[kind="primary"]:not(:disabled):hover {{
             background: {BLUE_DEEP};
             color: {SURFACE};
             border-color: {INK};
             transform: translate(2px, 2px);
             box-shadow: 2px 2px 0px {INK};
         }}
-        [data-testid="stButton"] button[kind="primary"]:hover p,
-        [data-testid="stButton"] button[kind="primary"]:hover span {{
+        [data-testid="stButton"] button[kind="primary"]:not(:disabled):hover p,
+        [data-testid="stButton"] button[kind="primary"]:not(:disabled):hover span {{
             color: {SURFACE};
         }}
-        [data-testid="stButton"] button[kind="primary"]:active {{
+        [data-testid="stButton"] button[kind="primary"]:not(:disabled):active {{
             transform: translate(4px, 4px);
             box-shadow: 0px 0px 0px {INK};
         }}
@@ -347,6 +353,7 @@ def render_styles() -> None:
             color: {INK};
             margin: 0;
         }}
+        .nb-result-card--warn .nb-writer-id,
         .nb-result-card--warn .nb-conf,
         .nb-result-card--warn .nb-note {{
             color: {SURFACE};
@@ -378,6 +385,26 @@ def render_styles() -> None:
             font-size: 0.85rem;
             font-weight: 500;
             color: {INK};
+        }}
+        @media (max-width: 640px) {{
+            .block-container {{
+                padding-left: 0.9rem;
+                padding-right: 0.9rem;
+            }}
+            .nb-window {{
+                box-shadow: 3px 3px 0px {INK};
+            }}
+            [data-testid="stFileUploader"],
+            [data-testid="stCameraInput"],
+            [data-testid="stExpander"],
+            [data-testid="stImage"],
+            [data-testid="stButton"] button,
+            [data-testid="stButton"] button[kind="primary"],
+            .nb-result-card,
+            .nb-result-card--warn,
+            .st-key-nb_chart_card {{
+                box-shadow: 2px 2px 0px {INK} !important;
+            }}
         }}
         </style>
         """,

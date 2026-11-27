@@ -28,6 +28,12 @@ def sample_png(size=(120, 80)) -> bytes:
     return buffer.getvalue()
 
 
+def sample_jpg(size=(120, 80)) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", size).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
 def test_app_starts_with_neo_brutalist_layout_and_placeholder():
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
 
@@ -41,12 +47,12 @@ def test_app_starts_with_neo_brutalist_layout_and_placeholder():
     assert len(at.metric) == 0
     assert any(
         "nb-window" in md.value
-        and "WRITER_ID" in md.value
+        and "Writer Identification" in md.value
         and "<span class='nb-win-btn'></span>" in md.value
         for md in at.markdown
     )
     assert any("nb-placeholder" in md.value for md in at.markdown)
-    assert any("closed-set" in md.value.lower() for md in at.markdown)
+    assert any("45 penulis terdaftar" in md.value.lower() for md in at.markdown)
 
 
 def test_camera_input_mode_shows_camera_widget():
@@ -72,7 +78,7 @@ def test_result_card_renders_soft_blue_when_confident():
         and "90.00%" in md.value
         for md in at.markdown
     )
-    assert any(f"Top-{TOP_K}" in caption.value for caption in at.caption)
+    assert any(caption.value == f"Top-{TOP_K} Kandidat" for caption in at.caption)
 
 
 def test_low_confidence_or_thin_margin_shows_deep_blue_caution_card():
@@ -96,7 +102,10 @@ def test_low_confidence_or_thin_margin_shows_deep_blue_caution_card():
     assert all("class='nb-result-card'" not in md.value for md in at.markdown)
     assert any(
         "nb-result-card--warn" in md.value
-        and "kemungkinan terdekat: d230023" in md.value.lower()
+        and "KEYAKINAN RENDAH" in md.value
+        and "<div class='nb-writer-id'>D230023</div>" in md.value
+        and "Kandidat terdekat · 42.00%" in md.value
+        and "Foto buram, terlalu jauh, atau di luar 45 kelas." in md.value
         for md in at.markdown
     )
 
@@ -194,3 +203,81 @@ def test_identify_button_runs_prediction_with_rotated_cropped_image(monkeypatch)
     assert captured_sizes == [(50, 100)]
     assert len(at.session_state["last_result"]["top_k"]) == TOP_K
     assert any("class='nb-result-card'" in md.value and "D230023" in md.value for md in at.markdown)
+
+
+def test_camera_capture_shows_single_preview_and_retake_reopens_camera(monkeypatch):
+    probs = np.full(NUM_CLASSES, 0.001, dtype=np.float32)
+    probs[0] = 1.0 - float(probs[1:].sum())
+    class_names = {i: f"D{i:06d}" for i in range(NUM_CLASSES)}
+    class_names[0] = "D230023"
+
+    monkeypatch.setattr(
+        views.identify,
+        "load_resources",
+        lambda _url: (_FakeInterpreter(probs), class_names),
+    )
+
+    at = AppTest.from_file(APP_PATH, default_timeout=60).run()
+    at.radio(key="source_mode").set_value("Ambil Foto").run()
+
+    assert not at.exception
+    assert len(at.camera_input) == 1
+    assert at.camera_input[0].key == "camera_input_0"
+
+    at.camera_input(key="camera_input_0").set_value(
+        ("cam.jpg", sample_jpg((160, 80)), "image/jpeg")
+    ).run()
+
+    assert not at.exception
+    assert "camera_photo" in at.session_state
+    assert len(at.camera_input) == 0
+    assert any(button.label == "Ambil Ulang Foto" for button in at.button)
+
+    next(
+        button for button in at.button if button.label == "Identifikasi Penulis"
+    ).click().run()
+    assert "last_result" in at.session_state
+
+    next(
+        button for button in at.button if button.label == "Ambil Ulang Foto"
+    ).click().run()
+
+    assert not at.exception
+    assert "camera_photo" not in at.session_state
+    assert "last_result" not in at.session_state
+    assert at.session_state["camera_key"] == 1
+    assert len(at.camera_input) == 1
+    assert at.camera_input[0].key == "camera_input_1"
+
+
+def test_switching_source_mode_clears_camera_photo_and_old_result():
+    at = AppTest.from_file(APP_PATH, default_timeout=60).run()
+    at.radio(key="source_mode").set_value("Ambil Foto").run()
+    at.camera_input(key="camera_input_0").set_value(
+        ("cam.jpg", sample_jpg(), "image/jpeg")
+    ).run()
+    at.session_state["last_result"] = FAKE_RESULT
+
+    at.radio(key="source_mode").set_value("Unggah Gambar").run()
+
+    assert not at.exception
+    assert "camera_photo" not in at.session_state
+    assert "last_result" not in at.session_state
+
+
+def test_incompatible_model_shape_shows_informative_error(monkeypatch):
+    def _bad_loader(_url):
+        raise ValueError("Shape atau dtype input model tidak kompatibel dengan preprocessing.")
+
+    monkeypatch.setattr(views.identify, "load_resources", _bad_loader)
+
+    at = AppTest.from_file(APP_PATH, default_timeout=60).run()
+    at.file_uploader[0].set_value(("sample.png", sample_png(), "image/png")).run()
+    next(
+        button for button in at.button if button.label == "Identifikasi Penulis"
+    ).click().run()
+
+    assert not at.exception
+    assert any(
+        "128×384" in err.value and "MODEL_URL" in err.value for err in at.error
+    )

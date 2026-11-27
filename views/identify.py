@@ -3,7 +3,7 @@ import logging
 
 import streamlit as st
 
-from src.config import NUM_CLASSES
+from src.config import MODEL_INPUT_HEIGHT, MODEL_INPUT_WIDTH, NUM_CLASSES
 from src.image_utils import crop_image_percent, rotate_clockwise
 from src.inference import predict_writer
 from src.validation import validate_uploaded_image
@@ -31,6 +31,13 @@ def _reset_image_controls(fid: str | None) -> None:
         _reset_transforms()
 
 
+def _retake_camera_photo() -> None:
+    st.session_state.pop("camera_photo", None)
+    st.session_state["camera_key"] = st.session_state.get("camera_key", 0) + 1
+    st.session_state["uploaded_fid"] = None
+    _reset_transforms()
+
+
 def render_result(result: dict) -> None:
     top_k = result["top_k"]
     top = top_k[0]
@@ -46,11 +53,11 @@ def render_result(result: dict) -> None:
     if uncertain:
         st.markdown(
             f"<div class='nb-result-card--warn'>"
-            f"<span class='nb-badge'>Keyakinan rendah</span>"
-            f"<div class='nb-warn-title'>Keyakinan rendah — kemungkinan terdekat: {writer_id}</div>"
-            f"<p class='nb-conf'>Keyakinan: {conf_text}</p>"
-            f"<p class='nb-note'>Gambar mungkin buram, terlalu jauh, atau penulis di luar "
-            f"{NUM_CLASSES} kelas dataset.</p>"
+            f"<span class='nb-badge'>KEYAKINAN RENDAH</span>"
+            f"<div class='nb-writer-id'>{writer_id}</div>"
+            f"<p class='nb-conf'>Kandidat terdekat · {conf_text}</p>"
+            f"<p class='nb-note'>Foto buram, terlalu jauh, atau di luar "
+            f"{NUM_CLASSES} kelas.</p>"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -65,7 +72,7 @@ def render_result(result: dict) -> None:
         )
 
     with st.container(key="nb_chart_card"):
-        st.caption(f"Kandidat teratas (Top-{len(top_k)})")
+        st.caption(f"Top-{len(top_k)} Kandidat")
         st.altair_chart(
             topk_chart(top_k, is_uncertain=uncertain), theme=None, width="stretch"
         )
@@ -76,7 +83,7 @@ def render() -> None:
     st.markdown(
         "<div class='nb-window'>"
         "<div class='nb-window-bar'>"
-        f"<span class='nb-window-label'>Writer Identification</span>"
+        "<span class='nb-window-label'>Writer Identification</span>"
         "<span class='nb-window-controls' aria-hidden='true'>"
         "<span class='nb-win-btn'></span>"
         "<span class='nb-win-btn'></span>"
@@ -87,8 +94,8 @@ def render() -> None:
         "<h1 class='nb-title'>"
         "<span class='nb-title-mark'>Identifikasi Penulis Tulisan Tangan</span>"
         "</h1>"
-        "<p class='nb-subtitle'>Unggah atau foto sampel tulisan tangan untuk memprediksi "
-        f"penulis di antara {NUM_CLASSES} kelas.</p>"
+        "<p class='nb-subtitle'>Unggah atau foto tulisan tangan untuk mengenali penulis "
+        f"({NUM_CLASSES} kelas).</p>"
         "</div>"
         "</div>",
         unsafe_allow_html=True,
@@ -103,29 +110,58 @@ def render() -> None:
             options=["Unggah Gambar", "Ambil Foto"],
             horizontal=True,
             label_visibility="collapsed",
+            key="source_mode",
         )
+        if st.session_state.get("active_source_mode") != source_mode:
+            st.session_state["active_source_mode"] = source_mode
+            st.session_state.pop("camera_photo", None)
+            st.session_state["uploaded_fid"] = None
+            _reset_transforms()
+
+        source_bytes: bytes | None = None
+        source_name: str | None = None
+        fid: str | None = None
+
         if source_mode == "Unggah Gambar":
-            source_file = st.file_uploader(
+            uploaded_file = st.file_uploader(
                 "Unggah gambar tulisan tangan",
                 type=["jpg", "jpeg", "png"],
                 max_upload_size=5,
                 key="uploader",
                 help="Format JPG, JPEG, atau PNG (maksimal 5 MB).",
             )
+            if uploaded_file is not None:
+                source_bytes = uploaded_file.getvalue()
+                source_name = uploaded_file.name
+                fid = f"upload:{uploaded_file.file_id}"
         else:
-            source_file = st.camera_input(
-                "Ambil foto tulisan tangan",
-                key="camera",
-            )
+            camera_key = st.session_state.setdefault("camera_key", 0)
+            camera_photo = st.session_state.get("camera_photo")
+            if camera_photo is None:
+                captured = st.camera_input(
+                    "Ambil foto tulisan tangan",
+                    key=f"camera_input_{camera_key}",
+                )
+                if captured is not None:
+                    st.session_state["camera_photo"] = {
+                        "bytes": captured.getvalue(),
+                        "name": captured.name or "camera.jpg",
+                        "fid": f"camera:{camera_key}:{captured.file_id}",
+                    }
+                    st.rerun()
+            else:
+                source_bytes = camera_photo["bytes"]
+                source_name = camera_photo["name"]
+                fid = camera_photo["fid"]
+                if st.button("Ambil Ulang Foto", width="stretch"):
+                    _retake_camera_photo()
+                    st.rerun()
 
-        fid = f"{source_mode}:{source_file.file_id}" if source_file is not None else None
         _reset_image_controls(fid)
 
-        if source_file is not None:
+        if source_bytes is not None and source_name is not None:
             try:
-                image = validate_uploaded_image(
-                    source_file.getvalue(), source_file.name
-                )
+                image = validate_uploaded_image(source_bytes, source_name)
             except ValueError as error:
                 st.error(str(error))
             else:
@@ -142,7 +178,7 @@ def render() -> None:
 
                 st.image(
                     processed,
-                    caption=f"{source_file.name} · {processed.width} × {processed.height} px",
+                    caption=f"{source_name} · {processed.width} × {processed.height} px",
                     width="stretch",
                 )
                 if not valid_crop:
@@ -200,7 +236,24 @@ def render() -> None:
                             result = predict_writer(interpreter, processed, class_names)
                     except FileNotFoundError as error:
                         st.error(f"Model tidak tersedia: {error}")
-                    except (OSError, ValueError, RuntimeError, KeyError, IndexError):
+                    except ValueError as error:
+                        logger.exception("Kontrak model atau validasi inference gagal")
+                        msg = str(error)
+                        if (
+                            "tidak kompatibel" in msg
+                            or "shape" in msg.lower()
+                            or "dtype" in msg.lower()
+                        ):
+                            st.error(
+                                f"Model .tflite belum kompatibel dengan format input "
+                                f"{MODEL_INPUT_HEIGHT}×{MODEL_INPUT_WIDTH} (3 channel). "
+                                "Periksa pembaruan MODEL_URL atau file best_model.tflite."
+                            )
+                        else:
+                            st.error(
+                                f"Terjadi kesalahan pada model atau data input: {msg}"
+                            )
+                    except (OSError, RuntimeError, KeyError, IndexError):
                         logger.exception("Inference gagal")
                         st.error(
                             "Terjadi kesalahan saat memuat model atau memproses gambar. "
@@ -224,8 +277,8 @@ def render() -> None:
 
     st.markdown(
         f"<div class='nb-footer'>"
-        f"Catatan: model bersifat closed-set untuk {NUM_CLASSES} penulis di dataset kelas; "
-        "tulisan di luar daftar tetap dipetakan ke kandidat terdekat."
+        f"Model hanya mengenali {NUM_CLASSES} penulis terdaftar; "
+        "tulisan lain tetap dicocokkan ke kandidat terdekat."
         "</div>",
         unsafe_allow_html=True,
     )
