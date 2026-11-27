@@ -6,12 +6,7 @@ from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 import views.identify
-from src.config import (
-    MODEL_INPUT_HEIGHT,
-    MODEL_INPUT_WIDTH,
-    NUM_CLASSES,
-    TOP_K,
-)
+from src.config import MODEL_INPUT_HEIGHT, MODEL_INPUT_WIDTH, NUM_CLASSES, TOP_K
 
 APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
 FAKE_RESULT = {
@@ -33,7 +28,7 @@ def sample_png(size=(120, 80)) -> bytes:
     return buffer.getvalue()
 
 
-def test_app_starts_with_clean_layout_and_neutral_placeholder():
+def test_app_starts_with_neo_brutalist_layout_and_placeholder():
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
 
     assert not at.exception
@@ -44,8 +39,14 @@ def test_app_starts_with_clean_layout_and_neutral_placeholder():
     assert len(at.file_uploader) == 1
     assert len(at.info) == 0
     assert len(at.metric) == 0
-    assert any("Identifikasi Penulis" in caption.value for caption in at.caption)
-    assert any("closed-set" in caption.value.lower() for caption in at.caption)
+    assert any(
+        "nb-window" in md.value
+        and "WRITER_ID" in md.value
+        and "<span class='nb-win-btn'></span>" in md.value
+        for md in at.markdown
+    )
+    assert any("nb-placeholder" in md.value for md in at.markdown)
+    assert any("closed-set" in md.value.lower() for md in at.markdown)
 
 
 def test_camera_input_mode_shows_camera_widget():
@@ -57,7 +58,7 @@ def test_camera_input_mode_shows_camera_widget():
     assert len(at.camera_input) == 1
 
 
-def test_result_card_renders_without_metrics_when_confident():
+def test_result_card_renders_soft_blue_when_confident():
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
     at.file_uploader[0].set_value(("sample.png", sample_png(), "image/png")).run()
     at.session_state["last_result"] = FAKE_RESULT
@@ -65,12 +66,16 @@ def test_result_card_renders_without_metrics_when_confident():
 
     assert not at.exception
     assert len(at.metric) == 0
-    assert any(header.value == "D230023" for header in at.subheader)
-    assert any("90.00%" in text.value for text in at.markdown)
+    assert any(
+        "class='nb-result-card'" in md.value
+        and "D230023" in md.value
+        and "90.00%" in md.value
+        for md in at.markdown
+    )
     assert any(f"Top-{TOP_K}" in caption.value for caption in at.caption)
 
 
-def test_low_confidence_or_thin_margin_shows_caution_warning():
+def test_low_confidence_or_thin_margin_shows_deep_blue_caution_card():
     low_result = {
         "top_prediction": {"code_name": "D230023", "confidence": 0.42},
         "top_k": [
@@ -88,18 +93,21 @@ def test_low_confidence_or_thin_margin_shows_caution_warning():
     at.run()
 
     assert not at.exception
-    assert all(header.value != "D230023" for header in at.subheader)
-    assert any("kemungkinan terdekat" in w.value.lower() for w in at.warning)
-    assert any("D230023" in w.value for w in at.warning)
+    assert all("class='nb-result-card'" not in md.value for md in at.markdown)
+    assert any(
+        "nb-result-card--warn" in md.value
+        and "kemungkinan terdekat: d230023" in md.value.lower()
+        for md in at.markdown
+    )
 
 
-def test_rotate_crop_and_new_file_clear_old_result():
+def test_rotate_crop_reset_and_new_file_clear_old_result():
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
     at.file_uploader[0].set_value(("sample.png", sample_png(), "image/png")).run()
     at.session_state["last_result"] = FAKE_RESULT
     at.run()
 
-    at.radio(key="rotation_deg").set_value(90).run()
+    at.segmented_control(key="rotation_deg").set_value(90).run()
     assert "last_result" not in at.session_state
     assert at.session_state["rotation_deg"] == 90
 
@@ -109,12 +117,15 @@ def test_rotate_crop_and_new_file_clear_old_result():
     assert "last_result" not in at.session_state
     assert at.session_state["crop_x"] == (10, 90)
 
+    next(button for button in at.button if button.label == "Reset").click().run()
+    assert at.session_state["rotation_deg"] == 0
+    assert at.session_state["crop_x"] == (0, 100)
+    assert at.session_state["crop_y"] == (0, 100)
+
     at.session_state["last_result"] = FAKE_RESULT
     at.file_uploader[0].set_value(("second.png", sample_png(), "image/png")).run()
     assert "last_result" not in at.session_state
     assert at.session_state["rotation_deg"] == 0
-    assert at.session_state["crop_x"] == (0, 100)
-    assert at.session_state["crop_y"] == (0, 100)
     assert not at.exception
 
 
@@ -170,7 +181,7 @@ def test_identify_button_runs_prediction_with_rotated_cropped_image(monkeypatch)
 
     at = AppTest.from_file(APP_PATH, default_timeout=60).run()
     at.file_uploader[0].set_value(("sample.png", sample_png((200, 100)), "image/png")).run()
-    at.radio(key="rotation_deg").set_value(90).run()
+    at.segmented_control(key="rotation_deg").set_value(90).run()
     at.slider(key="crop_x").set_value((25, 75)).run()
     at.slider(key="crop_y").set_value((25, 75)).run()
 
@@ -182,4 +193,4 @@ def test_identify_button_runs_prediction_with_rotated_cropped_image(monkeypatch)
     # (200, 100) rotated 90° -> (100, 200); cropped 50% x 50% -> (50, 100)
     assert captured_sizes == [(50, 100)]
     assert len(at.session_state["last_result"]["top_k"]) == TOP_K
-    assert any(header.value == "D230023" for header in at.subheader)
+    assert any("class='nb-result-card'" in md.value and "D230023" in md.value for md in at.markdown)
