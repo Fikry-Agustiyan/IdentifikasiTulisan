@@ -12,14 +12,17 @@ from PIL import Image
 
 from .config import (
     CLASS_NAMES_PATH,
-    IMG_SIZE,
     LOW_CONFIDENCE_THRESHOLD,
     MAX_MODEL_SIZE_BYTES,
+    MIN_MODEL_SIZE_BYTES,
+    MODEL_INPUT_HEIGHT,
+    MODEL_INPUT_WIDTH,
     MODEL_URL,
     NUM_CLASSES,
     TOP_K,
     TFLITE_PATH,
 )
+from .image_utils import preprocess_for_model
 
 _INFERENCE_LOCK = threading.Lock()
 _MODEL_DOWNLOAD_LOCK = threading.Lock()
@@ -33,7 +36,7 @@ def _validate_model_url(url: str) -> None:
 
 def ensure_model_available(
     model_url: str | None = None,
-    min_size_bytes: int = 100 * 1024 * 1024,
+    min_size_bytes: int = MIN_MODEL_SIZE_BYTES,
 ) -> Path:
     if TFLITE_PATH.exists() and TFLITE_PATH.stat().st_size >= min_size_bytes:
         return TFLITE_PATH
@@ -118,7 +121,10 @@ def _validate_interpreter_contract(interpreter) -> None:
         raise ValueError("Model harus memiliki tepat satu input dan satu output.")
     input_detail = inputs[0]
     output_detail = outputs[0]
-    if tuple(input_detail["shape"]) != (1, *IMG_SIZE, 3) or input_detail["dtype"] != np.float32:
+    if (
+        tuple(input_detail["shape"]) != (1, MODEL_INPUT_HEIGHT, MODEL_INPUT_WIDTH, 3)
+        or input_detail["dtype"] != np.float32
+    ):
         raise ValueError("Shape atau dtype input model tidak kompatibel dengan preprocessing.")
     if tuple(output_detail["shape"]) != (1, NUM_CLASSES):
         raise ValueError(f"Output model harus memiliki shape (1, {NUM_CLASSES}).")
@@ -135,9 +141,7 @@ def load_inference_model(model_url: str | None = None) -> tf.lite.Interpreter:
 
 
 def preprocess_image(img: Image.Image) -> np.ndarray:
-    img = img.convert("RGB").resize(IMG_SIZE)
-    x = np.asarray(img, dtype=np.float32) / 255.0
-    return np.expand_dims(x, axis=0)
+    return preprocess_for_model(img)
 
 
 def predict_writer(

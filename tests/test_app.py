@@ -6,7 +6,12 @@ from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 import views.identify
-from src.config import IMG_SIZE, NUM_CLASSES, TOP_K
+from src.config import (
+    MODEL_INPUT_HEIGHT,
+    MODEL_INPUT_WIDTH,
+    NUM_CLASSES,
+    TOP_K,
+)
 
 APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
 FAKE_RESULT = {
@@ -118,14 +123,22 @@ class _FakeInterpreter:
         self._probs = probs.astype(np.float32)
 
     def get_input_details(self):
-        return [{"index": 0, "shape": np.array([1, *IMG_SIZE, 3]), "dtype": np.float32}]
+        return [
+            {
+                "index": 0,
+                "shape": np.array([1, MODEL_INPUT_HEIGHT, MODEL_INPUT_WIDTH, 3]),
+                "dtype": np.float32,
+            }
+        ]
 
     def get_output_details(self):
         return [{"index": 1, "shape": np.array([1, NUM_CLASSES]), "dtype": np.float32}]
 
     def set_tensor(self, index: int, value: np.ndarray) -> None:
         assert index == 0
-        assert value.shape == (1, *IMG_SIZE, 3)
+        assert value.shape == (1, MODEL_INPUT_HEIGHT, MODEL_INPUT_WIDTH, 3)
+        assert value.dtype == np.float32
+        assert -1.0 <= value.min() <= value.max() <= 1.0
 
     def invoke(self) -> None:
         pass
