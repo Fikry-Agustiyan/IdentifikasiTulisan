@@ -1,4 +1,3 @@
-"""Konversi best_model.keras -> best_model.tflite (Float32) + uji paritas penuh."""
 import gc
 import os
 
@@ -25,7 +24,6 @@ def evaluate_parity(
     min_match_rate: float = MIN_ARGMAX_MATCH_RATE,
     max_acc_diff: float = MAX_ACCURACY_DIFF,
 ) -> dict[str, float]:
-    """Bandingkan prediksi Keras vs TFLite pada seluruh hold-out test set."""
     if keras_probs.shape != tflite_probs.shape or keras_probs.ndim != 2:
         raise ValueError("Shape probabilitas Keras dan TFLite tidak sesuai.")
     if len(keras_probs) == 0:

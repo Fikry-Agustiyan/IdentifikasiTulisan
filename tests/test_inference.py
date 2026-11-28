@@ -120,7 +120,7 @@ def test_ensure_model_available_returns_existing(monkeypatch, tmp_path):
 
 def test_ensure_model_available_rejects_too_small_existing(monkeypatch, tmp_path):
     model = tmp_path / "model.tflite"
-    model.write_bytes(b"x")  # 1 byte, terlalu kecil untuk default MIN_MODEL_SIZE_BYTES (1 MB)
+    model.write_bytes(b"x")
     assert MIN_MODEL_SIZE_BYTES == 1 * 1024 * 1024
     monkeypatch.setattr(inference, "TFLITE_PATH", model)
     monkeypatch.setattr(inference, "MODEL_URL", "")

@@ -1,4 +1,3 @@
-"""Pipeline training MobileNetV3Large anti-leakage untuk 45 kelas tulisan tangan."""
 import hashlib
 import random
 from collections import defaultdict
@@ -39,7 +38,6 @@ def _image_rgb_md5(path: Path) -> str:
 def collect_deduplicated_samples(
     mld_dir: Path, class_names: dict[int, str]
 ) -> tuple[list[tuple[Path, int]], int]:
-    """Kumpulkan sampel dari folder kelas valid saja dan buang duplikat MD5 di memori."""
     name_to_idx = {name: idx for idx, name in class_names.items()}
     seen_hashes: set[str] = set()
     samples: list[tuple[Path, int]] = []
@@ -72,7 +70,6 @@ def stratified_split(
     val_ratio: float = VAL_RATIO,
     seed: int = SPLIT_SEED,
 ) -> tuple[list[tuple[Path, int]], list[tuple[Path, int]], list[tuple[Path, int]]]:
-    """Bagi sampel menjadi train / val / hold-out test secara stratified dengan stdlib."""
     if not (0.0 < train_ratio < 1.0 and 0.0 < val_ratio < 1.0 and train_ratio + val_ratio < 1.0):
         raise ValueError("Rasio split harus berada di (0, 1) dan total train+val < 1.")
 

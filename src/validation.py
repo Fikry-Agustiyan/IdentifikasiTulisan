@@ -11,7 +11,6 @@ from .config import (
 )
 from .image_utils import apply_exif_transpose
 
-# Guard Pillow terhadap "decompression bomb": file kecil, piksel raksasa.
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 

@@ -22,9 +22,13 @@ def render_styles() -> None:
         .stApp {{
             background-color: {BG};
         }}
+        header[data-testid="stHeader"] {{
+            background: {BG} !important;
+        }}
+        [data-testid="stMainBlockContainer"],
         .block-container {{
             max-width: 1120px;
-            padding-top: 1.5rem;
+            padding-top: 4.5rem !important;
             padding-bottom: 2.25rem;
         }}
         .nb-window {{
@@ -387,9 +391,12 @@ def render_styles() -> None:
             color: {INK};
         }}
         @media (max-width: 640px) {{
+            [data-testid="stMainBlockContainer"],
             .block-container {{
-                padding-left: 0.9rem;
-                padding-right: 0.9rem;
+                padding-top: 4.25rem !important;
+                padding-left: 1.25rem !important;
+                padding-right: 1.25rem !important;
+                padding-bottom: 2.5rem !important;
             }}
             .nb-window {{
                 box-shadow: 3px 3px 0px {INK};

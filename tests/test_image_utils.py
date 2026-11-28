@@ -49,7 +49,7 @@ def test_apply_exif_transpose_without_exif_keeps_size():
 def test_apply_exif_transpose_orientation_6():
     img = Image.new("RGB", (200, 100), color=(255, 0, 0))
     exif = Image.Exif()
-    exif[274] = 6  # orientasi: putar 90° searah jarum jam
+    exif[274] = 6
     buf = BytesIO()
     img.save(buf, format="JPEG", exif=exif)
     buf.seek(0)
@@ -97,7 +97,6 @@ def test_letterbox_resize_preserves_aspect_and_uses_border_median():
 
     boxed = letterbox_resize(img)
     assert boxed.size == (MODEL_INPUT_WIDTH, MODEL_INPUT_HEIGHT)
-    # Strip 800x100 -> 384x48 di tengah vertikal; padding atas/bawah memakai median tepi.
     assert boxed.getpixel((0, 0)) == (240, 235, 225)
     assert boxed.getpixel((192, 127)) == (240, 235, 225)
     assert boxed.getpixel((192, 64))[0] < 40
@@ -129,7 +128,7 @@ def test_preprocess_for_model_shape_dtype_and_range():
 def test_preprocess_for_model_applies_exif_before_letterbox():
     img = Image.new("RGB", (400, 100), color=(240, 240, 240))
     exif = Image.Exif()
-    exif[274] = 6  # rotasi 90° -> menjadi portrait (100, 400)
+    exif[274] = 6
     buf = BytesIO()
     img.save(buf, format="JPEG", exif=exif)
     buf.seek(0)

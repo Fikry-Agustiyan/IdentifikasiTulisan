@@ -58,7 +58,7 @@ def test_rejects_too_many_pixels(monkeypatch):
 def test_applies_exif_orientation_before_rgb_conversion():
     buf = BytesIO()
     exif = Image.Exif()
-    exif[274] = 6  # orientasi: putar 90° searah jarum jam
+    exif[274] = 6
     Image.new("RGB", (200, 100), color=(255, 0, 0)).save(buf, format="JPEG", exif=exif)
 
     img = validate_uploaded_image(buf.getvalue(), "photo.jpg")

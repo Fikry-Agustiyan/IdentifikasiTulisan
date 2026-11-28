@@ -155,7 +155,6 @@ def predict_writer(
     input_index = interpreter.get_input_details()[0]["index"]
     output_index = interpreter.get_output_details()[0]["index"]
 
-    # Interpreter TFLite tidak thread-safe; serialisasi karena di-cache lintas sesi.
     with _INFERENCE_LOCK:
         interpreter.set_tensor(input_index, x)
         interpreter.invoke()

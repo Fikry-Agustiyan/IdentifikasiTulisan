@@ -21,10 +21,10 @@ def test_collect_deduplicated_samples_ignores_extra_folder_and_dedups_md5(tmp_pa
         folder.mkdir()
 
     _save_solid_image(cls0 / "a.png", (10, 10, 10))
-    _save_solid_image(cls0 / "b_dup.png", (10, 10, 10))  # duplikat persis
+    _save_solid_image(cls0 / "b_dup.png", (10, 10, 10))
     _save_solid_image(cls0 / "c.png", (20, 20, 20))
     _save_solid_image(cls1 / "d.png", (30, 30, 30))
-    _save_solid_image(extra / "Testing1.png", (40, 40, 40))  # harus diabaikan
+    _save_solid_image(extra / "Testing1.png", (40, 40, 40))
 
     samples, dup_count = train.collect_deduplicated_samples(tmp_path, class_names)
 
@@ -49,9 +49,9 @@ def test_stratified_split_70_15_15_has_no_overlap_and_is_deterministic(tmp_path)
 
     assert tr1 == tr2 and va1 == va2 and te1 == te2
     set_tr, set_va, set_te = set(tr1), set(va1), set(te1)
-    assert len(set_tr) == len(tr1) == 42  # 14 x 3 kelas (70%)
-    assert len(set_va) == len(va1) == 9   # 3 x 3 kelas (15%)
-    assert len(set_te) == len(te1) == 9   # 3 x 3 kelas (15%)
+    assert len(set_tr) == len(tr1) == 42
+    assert len(set_va) == len(va1) == 9
+    assert len(set_te) == len(te1) == 9
     assert set_tr.isdisjoint(set_va)
     assert set_tr.isdisjoint(set_te)
     assert set_va.isdisjoint(set_te)

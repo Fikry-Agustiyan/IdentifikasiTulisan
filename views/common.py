@@ -25,7 +25,6 @@ def load_resources(model_url: str):
 
 
 def topk_chart(top_k: list[dict], is_uncertain: bool = False) -> alt.Chart:
-    """Bar chart horizontal probabilitas Top-K bergaya Neo-Brutalism biru soft."""
     top_color = BLUE_DEEP if is_uncertain else BLUE_SOFT
     df = pd.DataFrame(
         {

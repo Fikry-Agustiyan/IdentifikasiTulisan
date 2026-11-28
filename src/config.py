@@ -3,9 +3,9 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-MODEL_PATH = BASE_DIR / "best_model.keras"      # sumber konversi, tidak dimuat runtime
-TFLITE_PATH = BASE_DIR / "best_model.tflite"    # artifact inference utama
-MODEL_URL = os.getenv("MODEL_URL", "")          # auto-download .tflite saat deploy
+MODEL_PATH = BASE_DIR / "best_model.keras"
+TFLITE_PATH = BASE_DIR / "best_model.tflite"
+MODEL_URL = os.getenv("MODEL_URL", "https://github.com/Fikry-Agustiyan/IdentifikasiTulisan/releases/download/v2.0.0/best_model.tflite")
 CLASS_NAMES_PATH = BASE_DIR / "class_names.json"
 
 MODEL_INPUT_HEIGHT = 128

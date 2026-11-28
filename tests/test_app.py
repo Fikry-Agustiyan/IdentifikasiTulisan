@@ -199,7 +199,6 @@ def test_identify_button_runs_prediction_with_rotated_cropped_image(monkeypatch)
     ).click().run()
 
     assert not at.exception
-    # (200, 100) rotated 90° -> (100, 200); cropped 50% x 50% -> (50, 100)
     assert captured_sizes == [(50, 100)]
     assert len(at.session_state["last_result"]["top_k"]) == TOP_K
     assert any("class='nb-result-card'" in md.value and "D230023" in md.value for md in at.markdown)
